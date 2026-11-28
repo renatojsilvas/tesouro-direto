@@ -18,7 +18,7 @@ public sealed class CsvImportResilienceTests
         """;
 
     [Fact]
-    public async Task GetRecordsAsync_WhenServerFailsTwiceThenSucceeds_ShouldRetryAndReturnRecordsWithoutDuplicates()
+    public async Task OpenAsync_WhenServerFailsTwiceThenSucceeds_ShouldRetryAndReturnRecordsWithoutDuplicates()
     {
         var handler = new SequenceHttpMessageHandler(
             failuresBeforeSuccess: 2,
@@ -30,8 +30,11 @@ public sealed class CsvImportResilienceTests
 
         var service = BuildService(handler, "https://example.com/data.csv");
 
+        var opened = await service.OpenAsync(CancellationToken.None);
+        opened.IsSuccess.Should().BeTrue();
+
         var lines = new List<CsvRecordLine>();
-        await foreach (var line in service.GetRecordsAsync(CancellationToken.None))
+        await foreach (var line in opened.Value)
         {
             lines.Add(line);
         }
@@ -43,7 +46,7 @@ public sealed class CsvImportResilienceTests
     }
 
     [Fact]
-    public async Task GetRecordsAsync_WhenServerIsSlowerThanAttemptTimeout_ShouldDegradeGracefullyInsteadOfThrowing()
+    public async Task OpenAsync_WhenServerIsSlowerThanAttemptTimeout_ShouldReturnDownloadFailureInsteadOfThrowing()
     {
         var handler = new DelayHttpMessageHandler(TimeSpan.FromMilliseconds(500));
 
@@ -53,16 +56,10 @@ public sealed class CsvImportResilienceTests
             ["Resilience:CsvImport:AttemptTimeout"] = "00:00:00.050"
         });
 
-        var lines = new List<CsvRecordLine>();
+        var opened = await service.OpenAsync(CancellationToken.None);
 
-        await foreach (var line in service.GetRecordsAsync(CancellationToken.None))
-        {
-            lines.Add(line);
-        }
-
-        lines.Should().ContainSingle();
-        lines[0].Record.IsFailure.Should().BeTrue();
-        lines[0].Record.Error.Code.Should().Be("CsvImport.InvalidLine");
+        opened.IsFailure.Should().BeTrue();
+        opened.Error.Code.Should().Be("CsvImport.DownloadFalhou");
 
         handler.Calls.Should().Be(2);
     }

@@ -81,12 +81,15 @@ public sealed class ImportacaoServiceKeyOnlyEndpointsTests(ApiTestFactory factor
     }
 
     [Fact]
-    public async Task PostImportacao_ShouldReturn403ForClientKeyAnd200ForServiceKey()
+    public async Task PostImportacao_ShouldReturn403ForClientKeyAndReachHandlerForServiceKey()
     {
         var serviceKeyResponse = await AssertClientKeyProibidaAsync(
             "/v1/importacao", "cliente-importacao@exemplo.com", "sub-cliente-importacao");
 
-        serviceKeyResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        serviceKeyResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await serviceKeyResponse.Content.ReadFromJsonAsync<ProblemDetails>(
+            cancellationToken: CancellationToken.None);
+        problem!.Extensions["code"]!.ToString().Should().Be("CsvImport.UrlInvalida");
     }
 
     [Fact]

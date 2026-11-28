@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using TesouroDireto.Application.Importacao;
+using TesouroDireto.Domain.Common;
 
 namespace TesouroDireto.Infrastructure.CsvImport;
 
@@ -10,69 +11,23 @@ public sealed class CsvImportService(
     IConfiguration configuration,
     ILogger<CsvImportService> logger) : ICsvImportService
 {
-    public async IAsyncEnumerable<CsvRecordLine> GetRecordsAsync(
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+    public async Task<Result<IAsyncEnumerable<CsvRecordLine>>> OpenAsync(CancellationToken cancellationToken)
     {
         var url = configuration["CsvImport:Url"];
         if (string.IsNullOrWhiteSpace(url))
         {
-            yield return new CsvRecordLine(0, ImportacaoErrors.InvalidLine("CsvImport:Url is not configured."));
-            yield break;
+            return ImportacaoErrors.UrlInvalida("CsvImport:Url is not configured.");
         }
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
-            yield return new CsvRecordLine(0, ImportacaoErrors.InvalidLine("CsvImport:Url must be an absolute HTTPS URL."));
-            yield break;
+            return ImportacaoErrors.UrlInvalida("CsvImport:Url must be an absolute HTTPS URL.");
         }
 
-        var response = await SendRequestAsync(uri, cancellationToken);
-        if (response is null)
-        {
-            yield return new CsvRecordLine(0, ImportacaoErrors.InvalidLine("Failed to download CSV from source."));
-            yield break;
-        }
-
-        if (!response.IsSuccessStatusCode)
-        {
-            logger.LogError("CSV download returned {StatusCode} from {Url}", response.StatusCode, url);
-            response.Dispose();
-            yield return new CsvRecordLine(0, ImportacaoErrors.InvalidLine($"CSV source returned HTTP {(int)response.StatusCode}."));
-            yield break;
-        }
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var reader = new StreamReader(stream);
-
-        var isFirstLine = true;
-        var physicalLineNumber = 0;
-
-        while (await reader.ReadLineAsync(cancellationToken) is { } line)
-        {
-            physicalLineNumber++;
-
-            if (isFirstLine)
-            {
-                isFirstLine = false;
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
-            yield return new CsvRecordLine(physicalLineNumber, CsvParserHelper.ParseLine(line));
-        }
-
-        response.Dispose();
-    }
-
-    private async Task<HttpResponseMessage?> SendRequestAsync(Uri uri, CancellationToken cancellationToken)
-    {
+        HttpResponseMessage response;
         try
         {
-            return await httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response = await httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -81,7 +36,72 @@ public sealed class CsvImportService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to download CSV from {Url}", uri);
-            return null;
+            return ImportacaoErrors.DownloadFalhou("Failed to download CSV from source.");
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var status = (int)response.StatusCode;
+            logger.LogError("CSV download returned {StatusCode} from {Url}", response.StatusCode, uri);
+            response.Dispose();
+            return ImportacaoErrors.DownloadFalhou($"CSV source returned HTTP {status}.");
+        }
+
+        return Result<IAsyncEnumerable<CsvRecordLine>>.Success(new ResponseLines(response));
+    }
+
+    private sealed class ResponseLines(HttpResponseMessage response) : IAsyncEnumerable<CsvRecordLine>
+    {
+        public IAsyncEnumerator<CsvRecordLine> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            new OwningEnumerator(response, ReadLinesAsync(response, cancellationToken).GetAsyncEnumerator(cancellationToken));
+
+        private static async IAsyncEnumerable<CsvRecordLine> ReadLinesAsync(
+            HttpResponseMessage response,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var reader = new StreamReader(stream);
+
+            var isFirstLine = true;
+            var physicalLineNumber = 0;
+
+            while (await reader.ReadLineAsync(cancellationToken) is { } line)
+            {
+                physicalLineNumber++;
+
+                if (isFirstLine)
+                {
+                    isFirstLine = false;
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                yield return new CsvRecordLine(physicalLineNumber, CsvParserHelper.ParseLine(line));
+            }
+        }
+    }
+
+    private sealed class OwningEnumerator(HttpResponseMessage response, IAsyncEnumerator<CsvRecordLine> inner)
+        : IAsyncEnumerator<CsvRecordLine>
+    {
+        public CsvRecordLine Current => inner.Current;
+
+        public ValueTask<bool> MoveNextAsync() => inner.MoveNextAsync();
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await inner.DisposeAsync();
+            }
+            finally
+            {
+                response.Dispose();
+            }
         }
     }
 }

@@ -15,7 +15,7 @@ groups:
               to: 0
             datasourceUid: __DS_PROM__
             model:
-              expr: (time() - max(import_last_success_timestamp_seconds{job="tesouro-direto-api"})) and on() (day_of_week(vector(time()-3*3600))>=1) and on() (day_of_week(vector(time()-3*3600))<=5) and on() (hour(vector(time()-3*3600))>=9)
+              expr: (time() - (max(import_last_success_timestamp_seconds{job="tesouro-direto-api"}) or max(process_start_time_seconds{job="tesouro-direto-api"}))) and on() (day_of_week(vector(time()-3*3600))>=1) and on() (day_of_week(vector(time()-3*3600))<=5) and on() (hour(vector(time()-3*3600))>=9)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -39,7 +39,7 @@ groups:
         execErrState: Alerting
         for: 15m
         annotations:
-          summary: Preço do Tesouro sem atualização há mais de 48h úteis
+          summary: Preço do Tesouro sem importação bem-sucedida há mais de 48h úteis (sem sucesso desde o boot, conta a partir do início do processo)
         labels:
           severity: warning
         isPaused: false

@@ -23,6 +23,16 @@ public sealed class ImportCsvCommandHandler(
     public async Task<Result<ImportResult>> Handle(ImportCsvCommand request, CancellationToken cancellationToken)
     {
         logger.LogInformation("Starting CSV import");
+
+        var openResult = await csvImportService.OpenAsync(cancellationToken);
+        if (openResult.IsFailure)
+        {
+            logger.LogError(
+                "CSV import failed to open source: {ErrorCode} - {ErrorDescription}",
+                openResult.Error.Code, openResult.Error.Description);
+            return openResult.Error;
+        }
+
         var tituloCache = new Dictionary<(string, DateOnly), Titulo>();
         var existingDatesCache = new Dictionary<Guid, HashSet<DateOnly>>();
         var batch = new List<PrecoTaxa>(BatchSize);
@@ -32,7 +42,7 @@ public sealed class ImportCsvCommandHandler(
         var precosIgnorados = 0;
         var linhasComErro = 0;
 
-        await foreach (var csvRecordLine in csvImportService.GetRecordsAsync(cancellationToken))
+        await foreach (var csvRecordLine in openResult.Value.WithCancellation(cancellationToken))
         {
             var lineNumber = csvRecordLine.LineNumber;
             var recordResult = csvRecordLine.Record;
@@ -108,6 +118,14 @@ public sealed class ImportCsvCommandHandler(
         }
 
         var result = new ImportResult(titulosCriados, precosInseridos, precosIgnorados, linhasComErro);
+
+        if (precosInseridos + precosIgnorados == 0)
+        {
+            logger.LogError(
+                "CSV import found no valid price row: {LinhasComErro} invalid lines", linhasComErro);
+            metrics.RecordPricesProcessed("error", linhasComErro);
+            return ImportacaoErrors.ImportSemRegistros;
+        }
 
         logger.LogInformation(
             "CSV import completed: {TitulosCriados} titulos created, {PrecosInseridos} precos inserted, {PrecosIgnorados} skipped, {LinhasComErro} errors",

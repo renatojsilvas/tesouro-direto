@@ -10,8 +10,10 @@ using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Testcontainers.PostgreSql;
+using TesouroDireto.Application.Importacao;
 using TesouroDireto.Application.Projecoes;
 using TesouroDireto.Infrastructure.Caching;
+using TesouroDireto.Infrastructure.CsvImport;
 using TesouroDireto.Infrastructure.Persistence;
 using TesouroDireto.Infrastructure.Projecoes;
 
@@ -42,6 +44,22 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         new Dictionary<string, string?>();
 
     public Func<HttpRequestMessage, HttpResponseMessage>? BcbResponder { get; set; }
+
+    public Func<HttpRequestMessage, HttpResponseMessage>? CsvResponder { get; set; }
+
+    public const string CsvSourceUrl = "https://source.example.test/precos.csv";
+
+    public void UseCsvSource(Func<HttpRequestMessage, HttpResponseMessage> responder)
+    {
+        CsvResponder = responder;
+        Services.GetRequiredService<IConfiguration>()["CsvImport:Url"] = CsvSourceUrl;
+    }
+
+    public void ClearCsvSource()
+    {
+        CsvResponder = null;
+        Services.GetRequiredService<IConfiguration>()["CsvImport:Url"] = " ";
+    }
 
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
@@ -131,6 +149,7 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         invalidator.InvalidateApiKeys();
 
         BcbResponder = null;
+        ClearCsvSource();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -146,7 +165,8 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["Resilience:FocusBcb:CircuitBreaker:MinimumThroughput"] = "1000",
                 ["RateLimiting:AuthFailure:PermitLimit"] = "1000",
                 ["RateLimiting:AuthFailure:WindowSeconds"] = "60",
-                ["Caching:ContentVersion"] = "00:00:00"
+                ["Caching:ContentVersion"] = "00:00:00",
+                ["Resilience:CsvImport:Retry:BaseDelay"] = "00:00:00.010"
             };
 
             foreach (var (key, value) in ConfigOverrides)
@@ -161,6 +181,9 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             services.AddHttpClient<FocusBcbService>()
                 .ConfigurePrimaryHttpMessageHandler(() => new BcbResponderHandler(() => BcbResponder));
+
+            services.AddHttpClient<ICsvImportService, CsvImportService>()
+                .ConfigurePrimaryHttpMessageHandler(() => new CsvResponderHandler(() => CsvResponder));
 
             services.RemoveAll<IMemoryCache>();
             services.AddSingleton<IMemoryCache>(
@@ -184,6 +207,20 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private sealed class FakeSystemClock(TimeProvider timeProvider) : ISystemClock
     {
         public DateTimeOffset UtcNow => timeProvider.GetUtcNow();
+    }
+
+    private sealed class CsvResponderHandler(Func<Func<HttpRequestMessage, HttpResponseMessage>?> responderAccessor)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var responder = responderAccessor()
+                ?? throw new InvalidOperationException(
+                    "ApiTestFactory.CsvResponder não foi configurado para este teste.");
+
+            return Task.FromResult(responder(request));
+        }
     }
 
     private sealed class BcbResponderHandler(Func<Func<HttpRequestMessage, HttpResponseMessage>?> responderAccessor)

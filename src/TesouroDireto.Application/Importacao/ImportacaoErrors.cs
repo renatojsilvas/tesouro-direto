@@ -15,4 +15,13 @@ public static class ImportacaoErrors
 
     public static readonly Error EmptyLine =
         new("CsvImport.EmptyLine", "Line is empty.");
+
+    public static Error UrlInvalida(string detail) =>
+        new("CsvImport.UrlInvalida", detail);
+
+    public static Error DownloadFalhou(string detail) =>
+        new("CsvImport.DownloadFalhou", detail);
+
+    public static readonly Error ImportSemRegistros =
+        new("CsvImport.ImportSemRegistros", "CSV has no valid price row.");
 }

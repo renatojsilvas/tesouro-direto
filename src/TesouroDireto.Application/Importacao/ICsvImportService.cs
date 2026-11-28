@@ -1,6 +1,8 @@
+using TesouroDireto.Domain.Common;
+
 namespace TesouroDireto.Application.Importacao;
 
 public interface ICsvImportService
 {
-    IAsyncEnumerable<CsvRecordLine> GetRecordsAsync(CancellationToken cancellationToken);
+    Task<Result<IAsyncEnumerable<CsvRecordLine>>> OpenAsync(CancellationToken cancellationToken);
 }
