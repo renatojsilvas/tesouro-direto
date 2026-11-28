@@ -58,6 +58,11 @@ public sealed class ApiKey : Entity<Guid>
 
     public void Revogar(DateTimeOffset quando)
     {
+        if (!Ativa)
+        {
+            return;
+        }
+
         Ativa = false;
         RevogadaEm = quando;
     }

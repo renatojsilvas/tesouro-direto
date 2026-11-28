@@ -3,6 +3,7 @@ using TesouroDireto.Application.ApiKeys;
 using TesouroDireto.Application.Feriados;
 using TesouroDireto.Application.Importacao;
 using TesouroDireto.Application.Tributos;
+using TesouroDireto.Application.Usuarios;
 using TesouroDireto.Domain.Common;
 
 namespace TesouroDireto.Infrastructure.Caching;
@@ -45,6 +46,7 @@ public sealed class CacheInvalidationBehavior<TRequest, TResponse>(
                 break;
             case GenerateApiKeyCommand:
             case RevokeApiKeyCommand:
+            case DesativarUsuarioCommand:
                 invalidator.InvalidateApiKeys();
                 break;
         }

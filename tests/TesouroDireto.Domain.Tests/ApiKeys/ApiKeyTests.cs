@@ -70,6 +70,19 @@ public sealed class ApiKeyTests
     }
 
     [Fact]
+    public void Revogar_WhenAlreadyRevoked_ShouldKeepOriginalRevogadaEm()
+    {
+        var apiKey = ApiKey.Create("Sistema", ValidHash, "abcd1234", Guid.NewGuid(), CriadaEm).Value;
+        var primeira = CriadaEm.AddDays(10);
+
+        apiKey.Revogar(primeira);
+        apiKey.Revogar(primeira.AddDays(5));
+
+        apiKey.Ativa.Should().BeFalse();
+        apiKey.RevogadaEm.Should().Be(primeira);
+    }
+
+    [Fact]
     public void RegistrarUso_ShouldSetUltimoUsoEm()
     {
         var apiKey = ApiKey.Create("Sistema", ValidHash, "abcd1234", Guid.NewGuid(), CriadaEm).Value;
