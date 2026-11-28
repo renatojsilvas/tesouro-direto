@@ -15,7 +15,20 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
 {
     private readonly HttpClient _client = factory.CreateAuthenticatedClient();
 
-    public Task InitializeAsync() => factory.ResetAsync();
+    private const string AdminSub = "sub-admin-tributos";
+
+    public async Task InitializeAsync()
+    {
+        await factory.ResetAsync();
+        await ActingUserSeed.SeedAdminAsync(factory, AdminSub);
+    }
+
+    private Task<HttpResponseMessage> AsAdminAsync(HttpMethod method, string path, object? body) =>
+        ActingUserSeed.SendAsync(_client, method, path, body, AdminSub);
+
+    private Task<HttpResponseMessage> PostAsAdminAsync(string path, object body) => AsAdminAsync(HttpMethod.Post, path, body);
+
+    private Task<HttpResponseMessage> PutAsAdminAsync(string path, object body) => AsAdminAsync(HttpMethod.Put, path, body);
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -62,7 +75,7 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
             1,
             false);
 
-        var response = await _client.PostAsJsonAsync("/v1/configuracoes/tributos", command, CancellationToken.None);
+        var response = await PostAsAdminAsync("/v1/configuracoes/tributos", command);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         response.Headers.Location.Should().NotBeNull();
@@ -84,7 +97,7 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
             1,
             false);
 
-        var postResponse = await _client.PostAsJsonAsync("/v1/configuracoes/tributos", command, CancellationToken.None);
+        var postResponse = await PostAsAdminAsync("/v1/configuracoes/tributos", command);
 
         postResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var location = postResponse.Headers.Location;
@@ -112,9 +125,13 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
         var json = """
         {"nome":"IOF String","baseCalculo":"Rendimento","tipoCalculo":"TabelaDiaria","faixas":[{"diasMin":0,"diasMax":29,"dia":null,"aliquota":96},{"diasMin":null,"diasMax":null,"dia":29,"aliquota":0}],"ordem":1,"cumulativo":false}
         """;
-        var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/configuracoes/tributos")
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add(ActingUserSeed.ActingUserSubHeader, AdminSub);
 
-        var response = await _client.PostAsync("/v1/configuracoes/tributos", content, CancellationToken.None);
+        var response = await _client.SendAsync(request, CancellationToken.None);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
     }
@@ -125,9 +142,13 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
         var json = """
         {"nome":"IOF Numerico","baseCalculo":0,"tipoCalculo":2,"faixas":[{"diasMin":0,"diasMax":29,"dia":null,"aliquota":96},{"diasMin":null,"diasMax":null,"dia":29,"aliquota":0}],"ordem":1,"cumulativo":false}
         """;
-        var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/configuracoes/tributos")
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add(ActingUserSeed.ActingUserSubHeader, AdminSub);
 
-        var response = await _client.PostAsync("/v1/configuracoes/tributos", content, CancellationToken.None);
+        var response = await _client.SendAsync(request, CancellationToken.None);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
     }
@@ -143,7 +164,7 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
             1,
             false);
 
-        var response = await _client.PostAsJsonAsync("/v1/configuracoes/tributos", command, CancellationToken.None);
+        var response = await PostAsAdminAsync("/v1/configuracoes/tributos", command);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
@@ -159,7 +180,7 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
             Faixas = new[] { new FaixaDto(0, 360, null, 15m) }
         };
 
-        var response = await _client.PutAsJsonAsync($"/v1/configuracoes/tributos/{id}", payload, CancellationToken.None);
+        var response = await PutAsAdminAsync($"/v1/configuracoes/tributos/{id}", payload);
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
@@ -173,7 +194,7 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
             Faixas = new[] { new FaixaDto(0, 360, null, 15m) }
         };
 
-        var response = await _client.PutAsJsonAsync($"/v1/configuracoes/tributos/{Guid.NewGuid()}", payload, CancellationToken.None);
+        var response = await PutAsAdminAsync($"/v1/configuracoes/tributos/{Guid.NewGuid()}", payload);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
@@ -189,7 +210,7 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
             Faixas = Array.Empty<FaixaDto>()
         };
 
-        var response = await _client.PutAsJsonAsync($"/v1/configuracoes/tributos/{id}", payload, CancellationToken.None);
+        var response = await PutAsAdminAsync($"/v1/configuracoes/tributos/{id}", payload);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
@@ -206,10 +227,10 @@ public sealed class TributosEndpointsTests(ApiTestFactory factory) : IAsyncLifet
             1,
             false);
 
-        var firstResponse = await _client.PostAsJsonAsync("/v1/configuracoes/tributos", command, CancellationToken.None);
+        var firstResponse = await PostAsAdminAsync("/v1/configuracoes/tributos", command);
         firstResponse.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        var secondResponse = await _client.PostAsJsonAsync("/v1/configuracoes/tributos", command, CancellationToken.None);
+        var secondResponse = await PostAsAdminAsync("/v1/configuracoes/tributos", command);
 
         secondResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
         secondResponse.Content.Headers.ContentType?.MediaType.Should().Be(MediaTypeNames.Application.ProblemJson);

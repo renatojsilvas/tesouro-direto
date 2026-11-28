@@ -1,7 +1,9 @@
 @page "/tributos"
+@attribute [Authorize(Roles = "Admin")]
 @rendermode InteractiveServer
 @using TesouroDireto.Web.Services
 @inject TesouroApiClient Api
+@inject IActingUserContext ActingUser
 
 <PageTitle>Tributos</PageTitle>
 
@@ -277,6 +279,13 @@ else if (!loading)
 
         try
         {
+            var sub = await ActingUser.GetGoogleSubAsync();
+            if (string.IsNullOrWhiteSpace(sub))
+            {
+                erro = "Não foi possível identificar o usuário logado. Entre novamente.";
+                return;
+            }
+
             var faixas = formFaixas.Select(f => new { f.DiasMin, f.DiasMax, f.Dia, f.Aliquota }).ToList();
 
             ApiResult<object> result;
@@ -292,12 +301,12 @@ else if (!loading)
                     ordem = formOrdem,
                     cumulativo = formCumulativo
                 };
-                result = await Api.PostAsync<object>("v1/configuracoes/tributos", body);
+                result = await Api.PostAsync<object>("v1/configuracoes/tributos", body, sub);
             }
             else
             {
                 var body = new { ativo = formAtivo, faixas };
-                result = await Api.PutAsync<object>($"v1/configuracoes/tributos/{editandoId}", body);
+                result = await Api.PutAsync<object>($"v1/configuracoes/tributos/{editandoId}", body, sub);
             }
 
             if (result.IsSuccess)
@@ -308,7 +317,9 @@ else if (!loading)
             }
             else
             {
-                erro = result.Error?.Detail ?? $"Erro: HTTP {result.StatusCode}";
+                erro = result.StatusCode == (int)System.Net.HttpStatusCode.Forbidden
+                    ? "Você não tem permissão para alterar tributos."
+                    : result.Error?.Detail ?? $"Erro: HTTP {result.StatusCode}";
             }
         }
         catch (Exception ex)

@@ -11,17 +11,25 @@ public sealed class ResultExtensionsEndpointsTests(ApiTestFactory factory) : IAs
 {
     private readonly HttpClient _client = factory.CreateAuthenticatedClient();
 
-    public Task InitializeAsync() => factory.ResetAsync();
+    private const string AdminSub = "sub-admin-result-ext";
+
+    public async Task InitializeAsync()
+    {
+        await factory.ResetAsync();
+        await ActingUserSeed.SeedAdminAsync(factory, AdminSub);
+    }
 
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task PutConfiguracoesTributos_WithUnknownId_ShouldReturnCompleteProblemJsonWith404()
     {
-        var response = await _client.PutAsJsonAsync(
+        var response = await ActingUserSeed.SendAsync(
+            _client,
+            HttpMethod.Put,
             $"/v1/configuracoes/tributos/{Guid.NewGuid()}",
             new { Ativo = true, Faixas = Array.Empty<object>() },
-            CancellationToken.None);
+            AdminSub);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         response.Content.Headers.ContentType?.MediaType.Should().Be(MediaTypeNames.Application.ProblemJson);
@@ -47,6 +55,7 @@ public sealed class ResultExtensionsEndpointsTests(ApiTestFactory factory) : IAs
             Content = JsonContent.Create(new { Ativo = true, Faixas = Array.Empty<object>() }),
         };
         request.Headers.Add("X-Correlation-Id", knownCorrelationId);
+        request.Headers.Add(ActingUserSeed.ActingUserSubHeader, AdminSub);
         request.Headers.Add(ApiTestFactory.ApiKeyHeader, ApiTestFactory.ValidApiKey);
 
         var response = await _client.SendAsync(request, CancellationToken.None);

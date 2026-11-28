@@ -125,8 +125,8 @@ As rotas de **leitura de negócio** (as `GET` da tabela abaixo, exceto `/health*
 | `GET` | `/titulos/precos?nome&dataInicio&dataFim` | `X-Api-Key` | Histórico por `nome` (intervalo opcional). |
 | `GET` | `/configuracoes/tributos` | `X-Api-Key` | Lista tributos (IOF/IR) e faixas. |
 | `GET` | `/configuracoes/tributos/{id}` | `X-Api-Key` | Tributo por id (alvo do `Location` do 201). |
-| `POST` | `/configuracoes/tributos` | `X-Api-Key` | Cria tributo; `201` + `Location`. |
-| `PUT` | `/configuracoes/tributos/{id}` | `X-Api-Key` | Atualiza tributo; `204`. |
+| `POST` | `/configuracoes/tributos` | `X-Api-Key` + `X-Acting-User-Sub` (admin) | Cria tributo; `201` + `Location`. Exige chave de serviço e admin aprovado e ativo; `403` caso contrário. |
+| `PUT` | `/configuracoes/tributos/{id}` | `X-Api-Key` + `X-Acting-User-Sub` (admin) | Atualiza tributo; `204`. Exige chave de serviço e admin aprovado e ativo; `403` caso contrário. |
 | `POST` | `/simulador` | `X-Api-Key` | Simula um investimento; `Cache-Control: no-store`. |
 | `POST` | `/simulador/cenarios` | `X-Api-Key` | Simula múltiplos cenários de projeção. |
 | `POST` | `/importacao` | `X-Api-Key` | Dispara a importação do CSV do Tesouro (também roda por Quartz). |

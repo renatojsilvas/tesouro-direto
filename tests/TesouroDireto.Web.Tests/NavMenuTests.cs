@@ -89,4 +89,39 @@ public class NavMenuTests : TestContext
         cut.FindAll("[data-testid=nav-desenvolvedores]").Should().HaveCount(1);
         cut.FindAll("[data-testid=nav-admin]").Should().HaveCount(1);
     }
+
+    [Fact]
+    public void NavMenu_QuandoAnonimo_NaoMostraLinkDeTributos()
+    {
+        this.AddTestAuthorization().SetNotAuthorized();
+        Services.AddSingleton(new GoogleAuthAvailability(true));
+
+        var cut = RenderComponent<NavMenu>();
+
+        cut.FindAll("[data-testid=nav-tributos]").Should().BeEmpty();
+        cut.Markup.Should().NotContain("href=\"tributos\"");
+    }
+
+    [Fact]
+    public void NavMenu_QuandoLogadoNaoAdmin_NaoMostraLinkDeTributos()
+    {
+        this.AddTestAuthorization().SetAuthorized("user@x");
+        Services.AddSingleton(new GoogleAuthAvailability(true));
+
+        var cut = RenderComponent<NavMenu>();
+
+        cut.FindAll("[data-testid=nav-tributos]").Should().BeEmpty();
+        cut.Markup.Should().NotContain("href=\"tributos\"");
+    }
+
+    [Fact]
+    public void NavMenu_QuandoAdmin_MostraLinkDeTributos()
+    {
+        this.AddTestAuthorization().SetAuthorized("admin@x").SetRoles("Admin");
+        Services.AddSingleton(new GoogleAuthAvailability(true));
+
+        var cut = RenderComponent<NavMenu>();
+
+        cut.FindAll("[data-testid=nav-tributos]").Should().HaveCount(1);
+    }
 }
