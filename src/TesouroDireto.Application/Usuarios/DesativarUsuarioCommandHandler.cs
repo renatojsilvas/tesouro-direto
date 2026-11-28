@@ -1,4 +1,5 @@
 using MediatR;
+using TesouroDireto.Application.ApiKeys;
 using TesouroDireto.Application.Common.Interfaces;
 using TesouroDireto.Domain.Common;
 
@@ -6,7 +7,9 @@ namespace TesouroDireto.Application.Usuarios;
 
 public sealed class DesativarUsuarioCommandHandler(
     IUsuarioWriteRepository usuarioWriteRepository,
-    IUnitOfWork unitOfWork)
+    IApiKeyWriteRepository apiKeyWriteRepository,
+    IUnitOfWork unitOfWork,
+    TimeProvider timeProvider)
     : IRequestHandler<DesativarUsuarioCommand, Result>
 {
     public async Task<Result> Handle(DesativarUsuarioCommand request, CancellationToken cancellationToken)
@@ -24,6 +27,23 @@ public sealed class DesativarUsuarioCommandHandler(
         if (updateResult.IsFailure)
         {
             return updateResult;
+        }
+
+        var chavesResult = await apiKeyWriteRepository.ListAtivasByDonoAsync(usuario.Id, cancellationToken);
+        if (chavesResult.IsFailure)
+        {
+            return Result.Failure(chavesResult.Error);
+        }
+
+        var agora = timeProvider.GetUtcNow();
+        foreach (var chave in chavesResult.Value)
+        {
+            chave.Revogar(agora);
+            var chaveResult = await apiKeyWriteRepository.UpdateAsync(chave, cancellationToken);
+            if (chaveResult.IsFailure)
+            {
+                return chaveResult;
+            }
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

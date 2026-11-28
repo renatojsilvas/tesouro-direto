@@ -36,4 +36,13 @@ public sealed class ApiKeyWriteRepository(AppDbContext dbContext) : IApiKeyWrite
             ? Result<ApiKey>.Success(apiKey)
             : Result<ApiKey>.Failure(ApiKeyErrors.NotFound);
     }
+
+    public async Task<Result<IReadOnlyList<ApiKey>>> ListAtivasByDonoAsync(Guid donoUsuarioId, CancellationToken cancellationToken)
+    {
+        var chaves = await dbContext.ApiKeys
+            .Where(k => k.DonoUsuarioId == donoUsuarioId && k.Ativa)
+            .ToListAsync(cancellationToken);
+
+        return Result<IReadOnlyList<ApiKey>>.Success(chaves);
+    }
 }

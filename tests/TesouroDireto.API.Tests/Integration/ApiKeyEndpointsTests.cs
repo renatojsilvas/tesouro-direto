@@ -22,7 +22,7 @@ public sealed class ApiKeyEndpointsTests(ApiTestFactory factory) : IAsyncLifetim
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private async Task<Usuario> SeedUsuarioAsync(string email, string googleSub, bool aprovado)
+    private async Task<Usuario> SeedUsuarioAsync(string email, string googleSub, bool aprovado, PapelUsuario papel = PapelUsuario.User)
     {
         Usuario? criado = null;
 
@@ -33,7 +33,7 @@ public sealed class ApiKeyEndpointsTests(ApiTestFactory factory) : IAsyncLifetim
             var usuario = Usuario.Create(
                 Email.Create(email).Value,
                 "Usuario Teste",
-                PapelUsuario.User,
+                papel,
                 new DateTimeOffset(2026, 8, 7, 9, 0, 0, TimeSpan.Zero),
                 googleSub).Value;
 
@@ -110,6 +110,37 @@ public sealed class ApiKeyEndpointsTests(ApiTestFactory factory) : IAsyncLifetim
 
         var afterRevoke = await publicClient.GetAsync("/v1/titulos", CancellationToken.None);
         afterRevoke.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GeneratedKey_ShouldLoseAccessImmediately_WhenDonoIsDeactivatedByAdmin()
+    {
+        var admin = await SeedUsuarioAsync("admin-desativa@exemplo.com", "sub-admin-desativa", aprovado: true, PapelUsuario.Admin);
+        var dono = await SeedUsuarioAsync("dono-desativado@exemplo.com", "sub-dono-desativado", aprovado: true);
+
+        using var createRequest = BuildRequest(HttpMethod.Post, "/v1/me/keys", dono.GoogleSub);
+        createRequest.Content = JsonContent.Create(new CreateApiKeyRequest("Cliente Desativado"));
+        var createResponse = await _client.SendAsync(createRequest, CancellationToken.None);
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        var gerada = (await createResponse.Content.ReadFromJsonAsync<GeneratedApiKeyDto>(cancellationToken: CancellationToken.None))!;
+
+        using var publicClient = factory.CreateClient();
+        publicClient.DefaultRequestHeaders.Add(ApiTestFactory.ApiKeyHeader, gerada.Chave);
+
+        (await publicClient.GetAsync("/v1/titulos", CancellationToken.None)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await publicClient.GetAsync("/v1/titulos", CancellationToken.None)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var desativarRequest = BuildRequest(HttpMethod.Post, $"/v1/admin/usuarios/{dono.GoogleSub}/desativar", admin.GoogleSub);
+        var desativarResponse = await _client.SendAsync(desativarRequest, CancellationToken.None);
+        desativarResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await publicClient.GetAsync("/v1/titulos", CancellationToken.None)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var chave = await db.ApiKeys.AsNoTracking().FirstAsync(k => k.Id == gerada.Id, CancellationToken.None);
+        chave.Ativa.Should().BeFalse();
+        chave.RevogadaEm.Should().NotBeNull();
     }
 
     [Fact]

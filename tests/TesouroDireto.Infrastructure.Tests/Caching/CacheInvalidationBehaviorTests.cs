@@ -6,6 +6,7 @@ using TesouroDireto.Application.ApiKeys;
 using TesouroDireto.Application.Feriados;
 using TesouroDireto.Application.Importacao;
 using TesouroDireto.Application.Tributos;
+using TesouroDireto.Application.Usuarios;
 using TesouroDireto.Domain.Common;
 using TesouroDireto.Domain.Tributos;
 using TesouroDireto.Infrastructure.Caching;
@@ -141,6 +142,34 @@ public sealed class CacheInvalidationBehaviorTests : IDisposable
             CancellationToken.None);
 
         _cache.TryGetValue("apikey:abc", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DesativarUsuarioCommand_Success_ShouldInvalidateApiKeys()
+    {
+        var behavior = CreateBehavior<DesativarUsuarioCommand, Result>();
+        SetCacheEntry("apikey:abc", _invalidator.GetApiKeysToken());
+
+        await behavior.Handle(
+            new DesativarUsuarioCommand("sub-x"),
+            _ => Task.FromResult(Result.Success()),
+            CancellationToken.None);
+
+        _cache.TryGetValue("apikey:abc", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DesativarUsuarioCommand_Failure_ShouldNotInvalidateApiKeys()
+    {
+        var behavior = CreateBehavior<DesativarUsuarioCommand, Result>();
+        SetCacheEntry("apikey:abc", _invalidator.GetApiKeysToken());
+
+        await behavior.Handle(
+            new DesativarUsuarioCommand("sub-x"),
+            _ => Task.FromResult(Result.Failure(new Error("Test", "fail"))),
+            CancellationToken.None);
+
+        _cache.TryGetValue("apikey:abc", out _).Should().BeTrue();
     }
 
     [Fact]
