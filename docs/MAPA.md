@@ -38,8 +38,8 @@ Projetos: `API`, `Web`, `Application`, `Domain`, `Infrastructure` + 6 projetos d
 | GET | `/health`, `/health/ready` | `AddDbContextCheck` (readiness, isento de ApiKey) | 200/503 |
 | GET | `/health/live` | liveness (`Predicate=_=>false`, não toca DB, isento) | 200 |
 | GET | `/metrics` | Prometheus (isento) | 200 |
-| POST | `/importacao` | `ImportCsvCommand` (sem body) | 200/400 |
-| POST | `/importacao/feriados` | `ImportFeriadosCommand` (sem body) | 200/400 |
+| POST | `/importacao` | `ImportCsvCommand` (sem body) | 200/400/403 (só chave de serviço) |
+| POST | `/importacao/feriados` | `ImportFeriadosCommand` (sem body) | 200/400/403 (só chave de serviço) |
 | GET | `/titulos?indexador&vencido` | `GetTitulosQuery` (itens com `_links`) | 200/400 |
 | GET | `/titulos/{codigo}` | `GetTituloByCodigoQuery` (recurso único, `_links` self/precos/preco-atual/simular) | 200/400/404 | ← tarefa 39 |
 | GET | `/titulos/{codigo}/precos?dataInicio&dataFim&page&pageSize` | `GetPrecosByCodigoQuery` | 200/400/404 | ← tarefa 36; paginação opcional + `Link`/`X-Total-Count` na 39 |

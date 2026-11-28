@@ -1,5 +1,6 @@
 using MediatR;
 using TesouroDireto.API.Extensions;
+using TesouroDireto.API.Http;
 using TesouroDireto.Application.Feriados;
 using TesouroDireto.Application.Importacao;
 
@@ -15,6 +16,7 @@ public static class ImportacaoEndpoints
 
             return result.ToHttpResult(v => Results.Ok(v));
         })
+        .AddEndpointFilter<ServiceKeyOnlyFilter>()
         .WithName("ImportarCsvTitulos")
         .WithTags("Importacao")
         .WithSummary("Importa títulos e preços/taxas a partir do CSV oficial")
@@ -22,7 +24,8 @@ public static class ImportacaoEndpoints
             "criando/atualizando títulos e preços/taxas. Sem parâmetros; a URL de origem é de configuração.")
         .Produces<ImportResult>()
         .ProducesProblem(StatusCodes.Status400BadRequest)
-        .ProducesProblem(StatusCodes.Status401Unauthorized);
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden);
 
         app.MapPost("/importacao/feriados", async (ISender sender, CancellationToken cancellationToken) =>
         {
@@ -30,6 +33,7 @@ public static class ImportacaoEndpoints
 
             return result.ToHttpResult(v => Results.Ok(v));
         })
+        .AddEndpointFilter<ServiceKeyOnlyFilter>()
         .WithName("ImportarFeriados")
         .WithTags("Importacao")
         .WithSummary("Importa o calendário de feriados da ANBIMA")
@@ -37,6 +41,7 @@ public static class ImportacaoEndpoints
             "Sem parâmetros; a URL de origem é de configuração.")
         .Produces<ImportFeriadosResult>()
         .ProducesProblem(StatusCodes.Status400BadRequest)
-        .ProducesProblem(StatusCodes.Status401Unauthorized);
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden);
     }
 }
