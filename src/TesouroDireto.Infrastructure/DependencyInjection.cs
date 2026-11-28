@@ -104,6 +104,8 @@ public static class DependencyInjection
         services.AddSingleton<MemoryCacheInvalidator>();
         services.AddTransient<IPipelineBehavior<ImportFeriadosCommand, Result<ImportFeriadosResult>>,
             FeriadoImportMetricsBehavior>();
+        services.AddTransient<IPipelineBehavior<ImportCsvCommand, Result<ImportResult>>,
+            ImportCsvMetricsBehavior>();
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(MetricsBehavior<,>));
         services.AddSingleton<IBusinessMetrics, BusinessMetrics>();
         services.AddSingleton<IApiKeyMetrics, ApiKeyMetrics>();

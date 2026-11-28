@@ -16,7 +16,11 @@ public sealed class MetricsEndpointTests(ApiTestFactory factory) : IAsyncLifetim
 
     public Task InitializeAsync() => factory.ResetAsync();
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        factory.ClearCsvSource();
+        return Task.CompletedTask;
+    }
 
     [Fact]
     public async Task Metrics_AfterSuccessAndBusinessFailureRequests_ShouldExposeMediatrOutcomes()
@@ -64,8 +68,28 @@ public sealed class MetricsEndpointTests(ApiTestFactory factory) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task Metrics_ShouldExposeProcessStartTimeWithoutLabels()
+    {
+        var body = await ScrapeMetricsAsync();
+
+        var value = ExtractGaugeValue(body, "process_start_time_seconds");
+
+        value.Should().NotBeNull();
+        value!.Value.Should().BeGreaterThan(1_600_000_000);
+        value.Value.Should().BeLessThanOrEqualTo(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 2);
+    }
+
+    [Fact]
     public async Task Metrics_AfterImportacao_ShouldExposeImportSeries()
     {
+        factory.UseCsvSource(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "TipoTitulo;DataVencimento;DataBase;TaxaCompra;TaxaVenda;PuCompra;PuVenda;PuBase\n" +
+                "Tesouro Prefixado 2027;01/01/2027;02/01/2023;13,12;13,18;756,43;755,39;756,43\n" +
+                "linha;suja\n")
+        });
+
         var beforeUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var before = await ScrapeMetricsAsync();
         var errorsBefore = ExtractCounterValue(before, "import_prices_processed_total", "kind=\"error\"");

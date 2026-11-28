@@ -15,7 +15,11 @@ public sealed class ImportacaoEndpointsTests(ApiTestFactory factory) : IAsyncLif
 
     public Task InitializeAsync() => factory.ResetAsync();
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        factory.ClearCsvSource();
+        return Task.CompletedTask;
+    }
 
     [Fact]
     public async Task PostImportacao_WithoutApiKey_ShouldReturn401()
@@ -34,16 +38,32 @@ public sealed class ImportacaoEndpointsTests(ApiTestFactory factory) : IAsyncLif
     }
 
     [Fact]
-    public async Task PostImportacao_WithUrlNotConfigured_ShouldReturn200WithErrorCount()
+    public async Task PostImportacao_WithUrlNotConfigured_ShouldReturn400WithErrorCode()
     {
+        var response = await _authenticatedClient.PostAsync("/v1/importacao", null, CancellationToken.None);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(cancellationToken: CancellationToken.None);
+        problem.Should().NotBeNull();
+        problem!.Extensions["code"]!.ToString().Should().Be("CsvImport.UrlInvalida");
+    }
+
+    [Fact]
+    public async Task PostImportacao_WithValidSource_ShouldReturn200WithCounts()
+    {
+        factory.UseCsvSource(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "TipoTitulo;DataVencimento;DataBase;TaxaCompra;TaxaVenda;PuCompra;PuVenda;PuBase\n" +
+                "Tesouro Prefixado 2027;01/01/2027;02/01/2023;13,12;13,18;756,43;755,39;756,43\n" +
+                "linha;suja\n")
+        });
+
         var response = await _authenticatedClient.PostAsync("/v1/importacao", null, CancellationToken.None);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var result = await response.Content.ReadFromJsonAsync<ImportResult>(cancellationToken: CancellationToken.None);
-        result.Should().NotBeNull();
-        result!.TitulosCriados.Should().Be(0);
-        result.PrecosInseridos.Should().Be(0);
-        result.LinhasComErro.Should().Be(1);
+        result.Should().Be(new ImportResult(1, 1, 0, 1));
     }
 
     [Fact]

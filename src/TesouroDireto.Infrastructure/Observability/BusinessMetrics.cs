@@ -7,7 +7,11 @@ public sealed class BusinessMetrics : IBusinessMetrics
 {
     private static readonly Gauge ImportLastSuccessTimestamp = Metrics.CreateGauge(
         "import_last_success_timestamp_seconds",
-        "Timestamp (unix, UTC) da última importação de CSV bem-sucedida.");
+        "Timestamp (unix, UTC) da última importação de CSV bem-sucedida.",
+        new GaugeConfiguration
+        {
+            SuppressInitialValue = true
+        });
 
     private static readonly Counter ImportRunsTotal = Metrics.CreateCounter(
         "import_runs_total",
@@ -67,6 +71,8 @@ public sealed class BusinessMetrics : IBusinessMetrics
 
     static BusinessMetrics()
     {
+        ImportRunsTotal.WithLabels("success");
+        ImportRunsTotal.WithLabels("failure");
         FeriadosImportRunsTotal.WithLabels("success");
         FeriadosImportRunsTotal.WithLabels("failure");
     }

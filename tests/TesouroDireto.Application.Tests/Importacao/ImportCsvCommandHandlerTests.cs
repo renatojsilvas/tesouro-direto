@@ -49,8 +49,8 @@ public sealed class ImportCsvCommandHandlerTests
         };
 
         _csvImportService
-            .GetRecordsAsync(Arg.Any<CancellationToken>())
-            .Returns(ToAsyncEnumerable(records));
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(records));
 
         _tituloWriteRepository
             .GetByTipoAndVencimentoAsync(Arg.Any<TipoTitulo>(), Arg.Any<DataVencimento>(), Arg.Any<CancellationToken>())
@@ -87,8 +87,8 @@ public sealed class ImportCsvCommandHandlerTests
         };
 
         _csvImportService
-            .GetRecordsAsync(Arg.Any<CancellationToken>())
-            .Returns(ToAsyncEnumerable(records));
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(records));
 
         _tituloWriteRepository
             .GetByTipoAndVencimentoAsync(Arg.Any<TipoTitulo>(), Arg.Any<DataVencimento>(), Arg.Any<CancellationToken>())
@@ -120,8 +120,8 @@ public sealed class ImportCsvCommandHandlerTests
         };
 
         _csvImportService
-            .GetRecordsAsync(Arg.Any<CancellationToken>())
-            .Returns(ToAsyncEnumerable(records));
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(records));
 
         _tituloWriteRepository
             .GetByTipoAndVencimentoAsync(Arg.Any<TipoTitulo>(), Arg.Any<DataVencimento>(), Arg.Any<CancellationToken>())
@@ -139,7 +139,7 @@ public sealed class ImportCsvCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WithInvalidCsvRecord_ShouldCountAsError()
+    public async Task Handle_WhenOnlyInvalidCsvRecords_ShouldFailWithoutRecordingSuccess()
     {
         var records = new[]
         {
@@ -147,14 +147,83 @@ public sealed class ImportCsvCommandHandlerTests
         };
 
         _csvImportService
-            .GetRecordsAsync(Arg.Any<CancellationToken>())
-            .Returns(ToAsyncEnumerable(records));
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(records));
+
+        var result = await _handler.Handle(new ImportCsvCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(ImportacaoErrors.ImportSemRegistros);
+        _metrics.DidNotReceive().ImportSucceeded();
+        _metrics.Received(1).RecordPricesProcessed("error", 1);
+        _metrics.DidNotReceive().RecordPricesProcessed("inserted", Arg.Any<long>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenSourceHasOnlyHeader_ShouldFailWithoutRecordingSuccess()
+    {
+        _csvImportService
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(Array.Empty<CsvRecordLine>()));
+
+        var result = await _handler.Handle(new ImportCsvCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(ImportacaoErrors.ImportSemRegistros);
+        _metrics.DidNotReceive().ImportSucceeded();
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenSourceCannotBeOpened_ShouldReturnItsFailureAndTouchNoMetric()
+    {
+        var error = ImportacaoErrors.DownloadFalhou("CSV source returned HTTP 503.");
+        _csvImportService
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Result<IAsyncEnumerable<CsvRecordLine>>.Failure(error));
+
+        var result = await _handler.Handle(new ImportCsvCommand(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(error);
+        _metrics.ReceivedCalls().Should().BeEmpty();
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenAllExistingPricesAreSkipped_ShouldSucceedWithZeroInserted()
+    {
+        var existingTitulo = Titulo.Create(
+            TipoTitulo.TesouroPrefixado,
+            DataVencimento.Create(new DateOnly(2025, 1, 1)).Value).Value;
+
+        var records = new[]
+        {
+            new CsvRecordLine(2, Result<CsvRecord>.Success(new CsvRecord(
+                "Tesouro Prefixado", new DateOnly(2025, 1, 1), new DateOnly(2023, 1, 2),
+                13.12m, 13.18m, 756.43m, 755.39m, 756.43m))),
+            new CsvRecordLine(3, Result<CsvRecord>.Failure(new Error("CsvImport.InvalidLine", "Invalid line")))
+        };
+
+        _csvImportService
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(records));
+
+        _tituloWriteRepository
+            .GetByTipoAndVencimentoAsync(Arg.Any<TipoTitulo>(), Arg.Any<DataVencimento>(), Arg.Any<CancellationToken>())
+            .Returns(Result<Titulo>.Success(existingTitulo));
+
+        _precoTaxaWriteRepository
+            .GetExistingDatasBaseAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result<IReadOnlyCollection<DateOnly>>.Success(new[] { new DateOnly(2023, 1, 2) } as IReadOnlyCollection<DateOnly>));
 
         var result = await _handler.Handle(new ImportCsvCommand(), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.LinhasComErro.Should().Be(1);
         result.Value.PrecosInseridos.Should().Be(0);
+        result.Value.PrecosIgnorados.Should().Be(1);
+        result.Value.LinhasComErro.Should().Be(1);
+        _metrics.Received(1).ImportSucceeded();
     }
 
     [Fact]
@@ -176,12 +245,13 @@ public sealed class ImportCsvCommandHandlerTests
         };
 
         _csvImportService
-            .GetRecordsAsync(Arg.Any<CancellationToken>())
-            .Returns(ToAsyncEnumerable(records));
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(records));
 
         var result = await handler.Handle(new ImportCsvCommand(), CancellationToken.None);
 
-        result.Value.LinhasComErro.Should().Be(2);
+        result.IsFailure.Should().BeTrue();
+        _metrics.Received(1).RecordPricesProcessed("error", 2);
 
         logger.Received(1).Log(
             LogLevel.Warning,
@@ -215,8 +285,8 @@ public sealed class ImportCsvCommandHandlerTests
         };
 
         _csvImportService
-            .GetRecordsAsync(Arg.Any<CancellationToken>())
-            .Returns(ToAsyncEnumerable(records));
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(records));
 
         _tituloWriteRepository
             .GetByTipoAndVencimentoAsync(Arg.Any<TipoTitulo>(), Arg.Any<DataVencimento>(), Arg.Any<CancellationToken>())
@@ -248,8 +318,8 @@ public sealed class ImportCsvCommandHandlerTests
         };
 
         _csvImportService
-            .GetRecordsAsync(Arg.Any<CancellationToken>())
-            .Returns(ToAsyncEnumerable(records));
+            .OpenAsync(Arg.Any<CancellationToken>())
+            .Returns(Open(records));
 
         _tituloWriteRepository
             .GetByTipoAndVencimentoAsync(Arg.Any<TipoTitulo>(), Arg.Any<DataVencimento>(), Arg.Any<CancellationToken>())
@@ -275,6 +345,9 @@ public sealed class ImportCsvCommandHandlerTests
         capturedBatch.Should().NotBeNull();
         capturedBatch!.Single().TaxaCompra!.Value.Should().Be(-0.5m);
     }
+
+    private static Result<IAsyncEnumerable<CsvRecordLine>> Open(IEnumerable<CsvRecordLine> lines) =>
+        Result<IAsyncEnumerable<CsvRecordLine>>.Success(ToAsyncEnumerable(lines));
 
 #pragma warning disable CS1998
     private static async IAsyncEnumerable<T> ToAsyncEnumerable<T>(IEnumerable<T> items)
