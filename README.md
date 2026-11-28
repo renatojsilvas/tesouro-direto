@@ -129,8 +129,8 @@ As rotas de **leitura de negócio** (as `GET` da tabela abaixo, exceto `/health*
 | `PUT` | `/configuracoes/tributos/{id}` | `X-Api-Key` + `X-Acting-User-Sub` (admin) | Atualiza tributo; `204`. Exige chave de serviço e admin aprovado e ativo; `403` caso contrário. |
 | `POST` | `/simulador` | `X-Api-Key` | Simula um investimento; `Cache-Control: no-store`. |
 | `POST` | `/simulador/cenarios` | `X-Api-Key` | Simula múltiplos cenários de projeção. |
-| `POST` | `/importacao` | `X-Api-Key` | Dispara a importação do CSV do Tesouro (também roda por Quartz). |
-| `POST` | `/importacao/feriados` | `X-Api-Key` | Dispara a importação de feriados da ANBIMA (também por Quartz). |
+| `POST` | `/importacao` | `X-Api-Key` | Dispara a importação do CSV do Tesouro (também roda por Quartz). Exige chave de serviço; `403` caso contrário. |
+| `POST` | `/importacao/feriados` | `X-Api-Key` | Dispara a importação de feriados da ANBIMA (também por Quartz). Exige chave de serviço; `403` caso contrário. |
 
 ### Exemplos (curl)
 
