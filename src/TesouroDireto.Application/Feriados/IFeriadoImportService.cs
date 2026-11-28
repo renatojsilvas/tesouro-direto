@@ -1,6 +1,8 @@
+using TesouroDireto.Domain.Common;
+
 namespace TesouroDireto.Application.Feriados;
 
 public interface IFeriadoImportService
 {
-    IAsyncEnumerable<FeriadoRecord> GetFeriadosAsync(CancellationToken cancellationToken);
+    Task<Result<IReadOnlyCollection<FeriadoRecord>>> GetFeriadosAsync(CancellationToken cancellationToken);
 }

@@ -216,10 +216,11 @@ esac
 
 # --- Verificacao final: regras --------------------------------------------------------
 #
-# HTTP 200/202 em cada PUT acima nao prova que as 21 regras existem nem que os
+# HTTP 200/202 em cada PUT acima nao prova que as 23 regras existem nem que os
 # datasources resolveram — confere de volta contra a API de leitura. (18 originais +
 # 3 da tarefa 77.5: td-cloud-free-tier-series-proximo, td-cloud-overage,
-# td-cloud-log-projecao-mensal, lendo o datasource 'grafanacloud-usage'.)
+# td-cloud-log-projecao-mensal, lendo o datasource 'grafanacloud-usage'; + 2 de
+# feriados: td-feriados-import-falha e td-feriados-ano-limite.)
 echo "conferindo regras aplicadas:"
 regras_nuvem=$(gc_curl GET /api/v1/provisioning/alert-rules)
 # So informativo — soma TODAS as pastas da stack, entao nao serve de asserção (ver o
@@ -249,13 +250,13 @@ echo "regras na nuvem (todas as pastas, so informativo): ${qtd_nuvem}"
 # confirmar ao vivo contra a resposta real da API.
 qtd_td=$(echo "$regras_nuvem" | jq --arg f "$FOLDER_UID" '[.[] | select((.folderUID // .folderUid) == $f)] | length')
 echo "regras na pasta TesouroDireto: ${qtd_td}"
-if [ "$qtd_td" -ne 21 ]; then
-  echo "ABORTADO: a pasta TesouroDireto tem ${qtd_td} regras de alerta, esperado 21" >&2
+if [ "$qtd_td" -ne 23 ]; then
+  echo "ABORTADO: a pasta TesouroDireto tem ${qtd_td} regras de alerta, esperado 23" >&2
   exit 1
 fi
 
 # __expr__ e o pseudo-datasource do no de threshold (condition C de toda regra) —
-# NAO e um datasource real e aparece em todas as 21 regras; nao e erro. So
+# NAO e um datasource real e aparece em todas as 23 regras; nao e erro. So
 # 'prometheus'/'loki' (uid de casa que nao existe na nuvem), uid vazio, e qualquer
 # placeholder __DS_*__ remanescente (sed que falhou silenciosamente) sao erro.
 # Medido ao vivo antes da tarefa 77.5: distribuicao era {__expr__: 18,

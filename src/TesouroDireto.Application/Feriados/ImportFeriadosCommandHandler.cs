@@ -8,7 +8,8 @@ namespace TesouroDireto.Application.Feriados;
 public sealed class ImportFeriadosCommandHandler(
     IFeriadoImportService importService,
     IFeriadoWriteRepository writeRepository,
-    IUnitOfWork unitOfWork) : IRequestHandler<ImportFeriadosCommand, Result<ImportFeriadosResult>>
+    IUnitOfWork unitOfWork,
+    IBusinessMetrics metrics) : IRequestHandler<ImportFeriadosCommand, Result<ImportFeriadosResult>>
 {
     public async Task<Result<ImportFeriadosResult>> Handle(ImportFeriadosCommand request, CancellationToken cancellationToken)
     {
@@ -18,11 +19,17 @@ public sealed class ImportFeriadosCommandHandler(
             return existingResult.Error;
         }
 
+        var recordsResult = await importService.GetFeriadosAsync(cancellationToken);
+        if (recordsResult.IsFailure)
+        {
+            return recordsResult.Error;
+        }
+
         var existingDatas = new HashSet<DateOnly>(existingResult.Value);
         var newFeriados = new List<Feriado>();
         var ignorados = 0;
 
-        await foreach (var record in importService.GetFeriadosAsync(cancellationToken))
+        foreach (var record in recordsResult.Value)
         {
             if (existingDatas.Contains(record.Data))
             {
@@ -46,6 +53,11 @@ public sealed class ImportFeriadosCommandHandler(
             existingDatas.Add(record.Data);
         }
 
+        if (newFeriados.Count == 0 && ignorados == 0)
+        {
+            return FeriadoErrors.ImportSemRegistros;
+        }
+
         if (newFeriados.Count > 0)
         {
             var addResult = await writeRepository.AddRangeAsync(newFeriados, cancellationToken);
@@ -56,6 +68,8 @@ public sealed class ImportFeriadosCommandHandler(
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
+
+        metrics.RecordFeriadosMaiorAno(existingDatas.Max().Year);
 
         return new ImportFeriadosResult(newFeriados.Count, ignorados);
     }
