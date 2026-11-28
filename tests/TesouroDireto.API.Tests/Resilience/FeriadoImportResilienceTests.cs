@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TesouroDireto.Application.Feriados;
+using TesouroDireto.Domain.Feriados;
 using TesouroDireto.Infrastructure;
 using TesouroDireto.Infrastructure.Feriados;
 
@@ -27,19 +28,16 @@ public sealed class FeriadoImportResilienceTests
 
         var service = BuildService(handler, "https://example.com/feriados.xls");
 
-        var records = new List<FeriadoRecord>();
-        await foreach (var record in service.GetFeriadosAsync(CancellationToken.None))
-        {
-            records.Add(record);
-        }
+        var result = await service.GetFeriadosAsync(CancellationToken.None);
 
-        records.Should().HaveCount(5);
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().HaveCount(5);
 
         handler.Calls.Should().Be(3);
     }
 
     [Fact]
-    public async Task GetFeriadosAsync_WhenServerIsSlowerThanAttemptTimeout_ShouldDegradeGracefullyInsteadOfThrowing()
+    public async Task GetFeriadosAsync_WhenServerIsSlowerThanAttemptTimeout_ShouldReturnFailureInsteadOfThrowing()
     {
         var handler = new DelayHttpMessageHandler(TimeSpan.FromMilliseconds(500));
 
@@ -49,14 +47,10 @@ public sealed class FeriadoImportResilienceTests
             ["Resilience:FeriadoImport:AttemptTimeout"] = "00:00:00.050"
         });
 
-        var records = new List<FeriadoRecord>();
+        var result = await service.GetFeriadosAsync(CancellationToken.None);
 
-        await foreach (var record in service.GetFeriadosAsync(CancellationToken.None))
-        {
-            records.Add(record);
-        }
-
-        records.Should().BeEmpty();
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(FeriadoErrors.ImportDownloadFalhou);
 
         handler.Calls.Should().Be(2);
     }

@@ -20,6 +20,7 @@ using TesouroDireto.Application.Simulador;
 using TesouroDireto.Application.Titulos;
 using TesouroDireto.Application.Tributos;
 using TesouroDireto.Application.Usuarios;
+using TesouroDireto.Domain.Common;
 using TesouroDireto.Infrastructure.ApiKeys;
 using TesouroDireto.Infrastructure.Caching;
 using TesouroDireto.Infrastructure.CsvImport;
@@ -101,6 +102,8 @@ public static class DependencyInjection
 
         services.AddMemoryCache(options => options.SizeLimit = MemoryCacheSizeLimit);
         services.AddSingleton<MemoryCacheInvalidator>();
+        services.AddTransient<IPipelineBehavior<ImportFeriadosCommand, Result<ImportFeriadosResult>>,
+            FeriadoImportMetricsBehavior>();
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(MetricsBehavior<,>));
         services.AddSingleton<IBusinessMetrics, BusinessMetrics>();
         services.AddSingleton<IApiKeyMetrics, ApiKeyMetrics>();

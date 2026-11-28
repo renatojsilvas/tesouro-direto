@@ -49,6 +49,28 @@ public sealed class BusinessMetrics : IBusinessMetrics
             LabelNames = ["op"]
         });
 
+    private static readonly Counter FeriadosImportRunsTotal = Metrics.CreateCounter(
+        "feriados_import_runs_total",
+        "Total de execuções de importação de feriados, por desfecho (success|failure).",
+        new CounterConfiguration
+        {
+            LabelNames = ["outcome"]
+        });
+
+    private static readonly Gauge FeriadosMaiorAno = Metrics.CreateGauge(
+        "feriados_maior_ano",
+        "Maior ano com feriado cadastrado no banco (0 quando a tabela está vazia).",
+        new GaugeConfiguration
+        {
+            SuppressInitialValue = true
+        });
+
+    static BusinessMetrics()
+    {
+        FeriadosImportRunsTotal.WithLabels("success");
+        FeriadosImportRunsTotal.WithLabels("failure");
+    }
+
     public void ImportSucceeded() => ImportLastSuccessTimestamp.SetToCurrentTimeUtc();
 
     public void RecordImportRun(string outcome) => ImportRunsTotal.WithLabels(outcome).Inc();
@@ -64,4 +86,8 @@ public sealed class BusinessMetrics : IBusinessMetrics
 
     public void RecordTributoConfigChange(string op) =>
         TributosConfigChangesTotal.WithLabels(op).Inc();
+
+    public void RecordFeriadosImportRun(string outcome) => FeriadosImportRunsTotal.WithLabels(outcome).Inc();
+
+    public void RecordFeriadosMaiorAno(int ano) => FeriadosMaiorAno.Set(ano);
 }

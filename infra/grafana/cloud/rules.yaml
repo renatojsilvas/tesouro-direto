@@ -233,6 +233,82 @@ groups:
         labels:
           severity: warning
         isPaused: false
+      - uid: td-feriados-import-falha
+        title: Falha de import de feriados
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __DS_PROM__
+            model:
+              expr: increase(feriados_import_runs_total{job="tesouro-direto-api",outcome="failure"}[24h])
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 0
+                    type: gt
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        dashboardUid: ""
+        panelId: 0
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          summary: Import de feriados falhou nas últimas 24h
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: td-feriados-ano-limite
+        title: Calendário de feriados perto do fim
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __DS_PROM__
+            model:
+              expr: max(feriados_maior_ano{job="tesouro-direto-api"}) - scalar(year())
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 2
+                    type: lt
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        dashboardUid: ""
+        panelId: 0
+        noDataState: OK
+        execErrState: Alerting
+        for: 1h
+        annotations:
+          summary: Maior ano com feriado cadastrado não passa do ano que vem, ou nenhum feriado cadastrado (valor 0)
+        labels:
+          severity: warning
+        isPaused: false
       - uid: td-simulador-degradado
         title: Simulador degradado (BCB indisponível)
         condition: C

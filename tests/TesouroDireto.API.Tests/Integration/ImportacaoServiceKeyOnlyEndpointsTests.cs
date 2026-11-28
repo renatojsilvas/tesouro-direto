@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using TesouroDireto.API.Contracts;
 using TesouroDireto.Application.ApiKeys;
+using TesouroDireto.Domain.Feriados;
 using TesouroDireto.Domain.Usuarios;
 using TesouroDireto.Infrastructure.Persistence;
 
@@ -61,7 +63,7 @@ public sealed class ImportacaoServiceKeyOnlyEndpointsTests(ApiTestFactory factor
         return gerada!.Chave;
     }
 
-    private async Task AssertSomenteChaveDeServicoAsync(string path, string email, string googleSub)
+    private async Task<HttpResponseMessage> AssertClientKeyProibidaAsync(string path, string email, string googleSub)
     {
         var dono = await SeedUsuarioAprovadoAsync(email, googleSub);
         var clientKey = await GerarClientKeyAsync(dono);
@@ -75,17 +77,27 @@ public sealed class ImportacaoServiceKeyOnlyEndpointsTests(ApiTestFactory factor
         var clientKeyResponse = await clientKeyClient.PostAsync(path, null, CancellationToken.None);
         clientKeyResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        var serviceKeyResponse = await _serviceClient.PostAsync(path, null, CancellationToken.None);
+        return await _serviceClient.PostAsync(path, null, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PostImportacao_ShouldReturn403ForClientKeyAnd200ForServiceKey()
+    {
+        var serviceKeyResponse = await AssertClientKeyProibidaAsync(
+            "/v1/importacao", "cliente-importacao@exemplo.com", "sub-cliente-importacao");
+
         serviceKeyResponse.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
-    public Task PostImportacao_ShouldReturn403ForClientKeyAnd200ForServiceKey() =>
-        AssertSomenteChaveDeServicoAsync(
-            "/v1/importacao", "cliente-importacao@exemplo.com", "sub-cliente-importacao");
-
-    [Fact]
-    public Task PostImportacaoFeriados_ShouldReturn403ForClientKeyAnd200ForServiceKey() =>
-        AssertSomenteChaveDeServicoAsync(
+    public async Task PostImportacaoFeriados_ShouldReturn403ForClientKeyAndReachHandlerForServiceKey()
+    {
+        var serviceKeyResponse = await AssertClientKeyProibidaAsync(
             "/v1/importacao/feriados", "cliente-feriados@exemplo.com", "sub-cliente-feriados");
+
+        serviceKeyResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await serviceKeyResponse.Content.ReadFromJsonAsync<ProblemDetails>(
+            cancellationToken: CancellationToken.None);
+        problem!.Extensions["code"]!.ToString().Should().Be(FeriadoErrors.ImportUrlInvalida.Code);
+    }
 }

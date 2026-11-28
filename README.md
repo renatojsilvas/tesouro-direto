@@ -44,7 +44,7 @@ flowchart TB
     subgraph cloud["Grafana Cloud (free tier, retenção 14 dias)"]
         gcprom[("Prometheus")]
         gcloki[("Loki")]
-        gcalert{{"Alerting (21 regras, Grafana-managed)"}}
+        gcalert{{"Alerting (23 regras, Grafana-managed)"}}
     end
 
     telegram([Telegram])
@@ -130,7 +130,7 @@ As rotas de **leitura de negócio** (as `GET` da tabela abaixo, exceto `/health*
 | `POST` | `/simulador` | `X-Api-Key` | Simula um investimento; `Cache-Control: no-store`. |
 | `POST` | `/simulador/cenarios` | `X-Api-Key` | Simula múltiplos cenários de projeção. |
 | `POST` | `/importacao` | `X-Api-Key` | Dispara a importação do CSV do Tesouro (também roda por Quartz). Exige chave de serviço; `403` caso contrário. |
-| `POST` | `/importacao/feriados` | `X-Api-Key` | Dispara a importação de feriados da ANBIMA (também por Quartz). Exige chave de serviço; `403` caso contrário. |
+| `POST` | `/importacao/feriados` | `X-Api-Key` | Dispara a importação de feriados da ANBIMA (também por Quartz). `400` se o download ou a leitura da planilha falhar ou não houver linha válida. Exige chave de serviço; `403` caso contrário. |
 
 ### Exemplos (curl)
 
@@ -266,7 +266,7 @@ A UI de debug do Alloy (`127.0.0.1:12345` no host) não passa pelo nginx; para i
 Provisionados no **Grafana Cloud** (free tier, retenção de 14 dias) por `scripts/grafana-cloud/apply-cloud.sh`, que lê `infra/grafana/dashboards/` e `infra/grafana/cloud/` e aplica por API de forma idempotente (reconverge o que mudou e apaga da nuvem o que saiu da fonte).
 
 - **Dashboards** — `tesouro-direto.json` (métricas de app e negócio: frescor do último preço, latência, erros, simulações) e `host.json` (CPU/memória/disco/rede coletados pelo `prometheus.exporter.unix` do Alloy). Existe um terceiro, `load-test.json`, que **não** sobe para a nuvem por desenho: lê o Prometheus efêmero do teste de carga (`--profile load`), que o backend SaaS não alcança; o `apply-cloud.sh` o remove da nuvem por convergência se alguém o subir manualmente.
-- **Alertas** — 21 regras Grafana-managed (`infra/grafana/cloud/rules.yaml`, com `contactpoints.yaml`/`policies.yaml`), destino **Telegram**: dado velho (frescor > 48h útil), app down, DB/readiness down, taxa de erro 5xx alta, latência p95 alta, falha de import, simulador degradado (BCB indisponível), simulador com taxa de falhas alta, disco raiz acima de 85%, rate limit anômalo (429 na borda), memória de container acima de 85%/95% do limite, reclaim de memória sustentado, throttling de CPU sustentado, container reiniciou, OOM kill (métrica de container), métricas de container obsoletas (timer do host parado), OOM detectado no log de kernel, séries ativas do Grafana Cloud próximas do teto do free tier, overage de métricas ou logs do Grafana Cloud e projeção mensal de logs próxima do teto do free tier. Por avaliar na nuvem (fora da VPS), ausência de dado também dispara `NoData` → Telegram — um dead-man's switch que a stack antiga, hospedada na própria VPS, não tinha (se a VPS caía, o alerting calava junto). As 3 últimas (77.5) monitoram a saúde da própria ingestão do Grafana Cloud: se ela passar a ser rejeitada (free tier estourado), todos os outros 18 alertas ficam mudos sem aviso — isso precisa ser alerta, não dashboard que ninguém olha vazio.
+- **Alertas** — 23 regras Grafana-managed (`infra/grafana/cloud/rules.yaml`, com `contactpoints.yaml`/`policies.yaml`), destino **Telegram**: dado velho (frescor > 48h útil), app down, DB/readiness down, taxa de erro 5xx alta, latência p95 alta, falha de import, falha de import de feriados (últimas 24h), calendário de feriados sem cobertura além do ano que vem, simulador degradado (BCB indisponível), simulador com taxa de falhas alta, disco raiz acima de 85%, rate limit anômalo (429 na borda), memória de container acima de 85%/95% do limite, reclaim de memória sustentado, throttling de CPU sustentado, container reiniciou, OOM kill (métrica de container), métricas de container obsoletas (timer do host parado), OOM detectado no log de kernel, séries ativas do Grafana Cloud próximas do teto do free tier, overage de métricas ou logs do Grafana Cloud e projeção mensal de logs próxima do teto do free tier. Por avaliar na nuvem (fora da VPS), ausência de dado também dispara `NoData` → Telegram — um dead-man's switch que a stack antiga, hospedada na própria VPS, não tinha (se a VPS caía, o alerting calava junto). As 3 últimas (77.5) monitoram a saúde da própria ingestão do Grafana Cloud: se ela passar a ser rejeitada (free tier estourado), todos os outros 20 alertas ficam mudos sem aviso — isso precisa ser alerta, não dashboard que ninguém olha vazio.
 
 ### Acesso ao banco de dados — regras permanentes
 

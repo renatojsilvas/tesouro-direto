@@ -1,8 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
-using TesouroDireto.Application.Feriados;
+using Microsoft.AspNetCore.Mvc;
 using TesouroDireto.Application.Importacao;
+using TesouroDireto.Domain.Feriados;
 
 namespace TesouroDireto.API.Tests.Integration;
 
@@ -46,14 +47,13 @@ public sealed class ImportacaoEndpointsTests(ApiTestFactory factory) : IAsyncLif
     }
 
     [Fact]
-    public async Task PostImportacaoFeriados_WithUrlNotConfigured_ShouldReturn200WithZeroResult()
+    public async Task PostImportacaoFeriados_WithUrlNotConfigured_ShouldReturn400WithErrorCode()
     {
         var response = await _authenticatedClient.PostAsync("/v1/importacao/feriados", null, CancellationToken.None);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var result = await response.Content.ReadFromJsonAsync<ImportFeriadosResult>(cancellationToken: CancellationToken.None);
-        result.Should().NotBeNull();
-        result!.FeriadosImportados.Should().Be(0);
-        result.FeriadosIgnorados.Should().Be(0);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(cancellationToken: CancellationToken.None);
+        problem.Should().NotBeNull();
+        problem!.Extensions["code"]!.ToString().Should().Be(FeriadoErrors.ImportUrlInvalida.Code);
     }
 }
