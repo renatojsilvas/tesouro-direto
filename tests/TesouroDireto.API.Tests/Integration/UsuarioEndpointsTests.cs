@@ -331,4 +331,73 @@ public sealed class UsuarioEndpointsTests(ApiTestFactory factory) : IAsyncLifeti
         noBanco.Papel.Should().Be(PapelUsuario.Admin);
         noBanco.Aprovado.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task GetAprovados_ShouldReturnOnlyApprovedActiveOrderedByEmail()
+    {
+        var admin = await SeedUsuarioAsync("m-admin@exemplo.com", "sub-admin-aprov", PapelUsuario.Admin, aprovado: true);
+        await SeedUsuarioAsync("pendente-aprov@exemplo.com", "sub-pendente-aprov", PapelUsuario.User, aprovado: false);
+        await SeedUsuarioAsync("z-aprovado@exemplo.com", "sub-z-aprov", PapelUsuario.User, aprovado: true);
+        await SeedUsuarioAsync("a-aprovado@exemplo.com", "sub-a-aprov", PapelUsuario.User, aprovado: true);
+        await SeedUsuarioAsync("desativado-aprov@exemplo.com", "sub-desativado-aprov", PapelUsuario.User, aprovado: true, ativo: false);
+
+        using var request = BuildRequest(HttpMethod.Get, "/v1/admin/usuarios?aprovados=true", admin.GoogleSub);
+        var response = await _client.SendAsync(request, CancellationToken.None);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var lista = (await response.Content.ReadFromJsonAsync<List<UsuarioAprovadoDto>>(cancellationToken: CancellationToken.None))!;
+        lista.Select(u => u.Email).Should().Equal("a-aprovado@exemplo.com", "m-admin@exemplo.com", "z-aprovado@exemplo.com");
+        lista.Single(u => u.GoogleSub == admin.GoogleSub).Papel.Should().Be("Admin");
+        lista.Should().OnlyContain(u => u.AprovadoEm != null);
+    }
+
+    [Theory]
+    [InlineData("/v1/admin/usuarios")]
+    [InlineData("/v1/admin/usuarios?pendentes=true&aprovados=true")]
+    [InlineData("/v1/admin/usuarios?aprovados=false")]
+    [InlineData("/v1/admin/usuarios?aprovados=talvez")]
+    [InlineData("/v1/admin/usuarios?pendentes=xyz")]
+    public async Task GetUsuarios_WithInvalidFilterCombination_ShouldReturn400WithCode(string path)
+    {
+        var admin = await SeedUsuarioAsync("admin-filtros@exemplo.com", "sub-admin-filtros", PapelUsuario.Admin, aprovado: true);
+
+        using var request = BuildRequest(HttpMethod.Get, path, admin.GoogleSub);
+        var response = await _client.SendAsync(request, CancellationToken.None);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken.None));
+        document.RootElement.GetProperty("code").GetString().Should().Be("Usuario.FiltroListagemInvalido");
+    }
+
+    [Fact]
+    public async Task Desativar_WhenAdminTargetsItself_ShouldReturn409AndKeepActive()
+    {
+        var admin = await SeedUsuarioAsync("admin-auto@exemplo.com", "sub-admin-auto", PapelUsuario.Admin, aprovado: true);
+
+        using var request = BuildRequest(HttpMethod.Post, $"/v1/admin/usuarios/{admin.GoogleSub}/desativar", admin.GoogleSub);
+        var response = await _client.SendAsync(request, CancellationToken.None);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken.None));
+        document.RootElement.GetProperty("code").GetString().Should().Be("Usuario.NaoPodeDesativarASiMesmo");
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.Usuarios.AsNoTracking().FirstAsync(u => u.Id == admin.Id, CancellationToken.None)).Ativo.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Desativar_ApprovedUser_ShouldRemoveItFromAprovadosList()
+    {
+        var admin = await SeedUsuarioAsync("admin-desat@exemplo.com", "sub-admin-desat", PapelUsuario.Admin, aprovado: true);
+        var alvo = await SeedUsuarioAsync("alvo-desat@exemplo.com", "sub-alvo-desat", PapelUsuario.User, aprovado: true);
+
+        using var desativar = BuildRequest(HttpMethod.Post, $"/v1/admin/usuarios/{alvo.GoogleSub}/desativar", admin.GoogleSub);
+        (await _client.SendAsync(desativar, CancellationToken.None)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using var lista = BuildRequest(HttpMethod.Get, "/v1/admin/usuarios?aprovados=true", admin.GoogleSub);
+        var body = (await (await _client.SendAsync(lista, CancellationToken.None)).Content
+            .ReadFromJsonAsync<List<UsuarioAprovadoDto>>(cancellationToken: CancellationToken.None))!;
+        body.Select(u => u.GoogleSub).Should().NotContain(alvo.GoogleSub).And.Contain(admin.GoogleSub);
+    }
 }

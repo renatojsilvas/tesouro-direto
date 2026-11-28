@@ -35,14 +35,25 @@ public static class UsuarioEndpoints
         .ProducesProblem(StatusCodes.Status403Forbidden);
 
         app.MapGet("/admin/usuarios", async (
-            bool? pendentes,
+            string? pendentes,
+            string? aprovados,
             ISender sender,
             CancellationToken cancellationToken) =>
         {
-            if (pendentes != true)
+            var querPendentes = string.Equals(pendentes, "true", StringComparison.OrdinalIgnoreCase);
+            var querAprovados = string.Equals(aprovados, "true", StringComparison.OrdinalIgnoreCase);
+
+            if (querPendentes == querAprovados)
             {
-                return Result<IReadOnlyCollection<UsuarioPendenteDto>>.Failure(UsuarioErrors.FiltroPendentesObrigatorio)
+                return Result<IReadOnlyCollection<UsuarioPendenteDto>>.Failure(UsuarioErrors.FiltroListagemInvalido)
                     .ToHttpResult(dtos => Results.Ok(dtos));
+            }
+
+            if (querAprovados)
+            {
+                var aprovadosResult = await sender.Send(new GetUsuariosAprovadosQuery(), cancellationToken);
+
+                return aprovadosResult.ToHttpResult(dtos => Results.Ok(dtos));
             }
 
             var result = await sender.Send(new GetUsuariosPendentesQuery(), cancellationToken);
@@ -50,12 +61,14 @@ public static class UsuarioEndpoints
             return result.ToHttpResult(dtos => Results.Ok(dtos));
         })
         .AddEndpointFilter<AdminOnlyFilter>()
-        .WithName("GetUsuariosPendentes")
+        .WithName("GetUsuarios")
         .WithTags("Usuarios")
-        .WithSummary("Lista usuários pendentes de aprovação")
-        .WithDescription("Retorna usuários com aprovado=false e ativo=true, ordenados por criado_em. " +
-            "Exige papel Admin e o query parameter pendentes=true; qualquer outro valor retorna 400.")
+        .WithSummary("Lista usuários pendentes de aprovação ou aprovados")
+        .WithDescription("Exige papel Admin e exatamente um filtro. pendentes=true retorna usuários com aprovado=false e ativo=true, " +
+            "ordenados por criado_em. aprovados=true retorna usuários com aprovado=true e ativo=true (os que podem ser desativados), " +
+            "ordenados por email, com papel e aprovado_em. Nenhum filtro, ambos, ou qualquer valor diferente de true retorna 400.")
         .Produces<IReadOnlyCollection<UsuarioPendenteDto>>()
+        .Produces<IReadOnlyCollection<UsuarioAprovadoDto>>()
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden);
@@ -84,9 +97,16 @@ public static class UsuarioEndpoints
 
         app.MapPost("/admin/usuarios/{sub}/desativar", async (
             string sub,
+            HttpContext httpContext,
             ISender sender,
             CancellationToken cancellationToken) =>
         {
+            var admin = (Usuario)httpContext.Items[AdminOnlyFilter.AdminUsuarioItemsKey]!;
+            if (string.Equals(admin.GoogleSub, sub, StringComparison.Ordinal))
+            {
+                return Result.Failure(UsuarioErrors.NaoPodeDesativarASiMesmo).ToHttpResult(() => Results.NoContent());
+            }
+
             var result = await sender.Send(new DesativarUsuarioCommand(sub), cancellationToken);
 
             return result.ToHttpResult(() => Results.NoContent());
@@ -96,10 +116,12 @@ public static class UsuarioEndpoints
         .WithTags("Usuarios")
         .WithSummary("Desativa um usuário")
         .WithDescription("Marca ativo=false; usuário desativado sai da listagem de pendentes. " +
-            "204 em sucesso; 404 se o google_sub não existir; 403 se o requisitante não for Admin.")
+            "204 em sucesso; 404 se o google_sub não existir; 403 se o requisitante não for Admin; " +
+            "409 se o admin tentar desativar a si mesmo.")
         .Produces(StatusCodes.Status204NoContent)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden)
-        .ProducesProblem(StatusCodes.Status404NotFound);
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
     }
 }

@@ -31,6 +31,25 @@ public sealed class UsuarioReadRepository(NpgsqlDataSource dataSource) : IUsuari
         return Result<IReadOnlyCollection<UsuarioPendenteDto>>.Success(dtos);
     }
 
+    public async Task<Result<IReadOnlyCollection<UsuarioAprovadoDto>>> ListAprovadosAtivosAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+
+        var rows = await connection.QueryAsync<UsuarioAprovadoDto>(
+            new CommandDefinition(
+                """
+                SELECT id, google_sub AS GoogleSub, email, nome, papel, aprovado_em AS AprovadoEm
+                FROM usuarios
+                WHERE aprovado AND ativo AND google_sub IS NOT NULL
+                ORDER BY email
+                """,
+                cancellationToken: cancellationToken));
+
+        IReadOnlyCollection<UsuarioAprovadoDto> dtos = rows.ToList();
+
+        return Result<IReadOnlyCollection<UsuarioAprovadoDto>>.Success(dtos);
+    }
+
     private sealed record UsuarioPendenteDtoRow(
         Guid Id,
         string GoogleSub,

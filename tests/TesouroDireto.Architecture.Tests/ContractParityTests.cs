@@ -30,6 +30,7 @@ public sealed class ContractParityTests
         [typeof(FaixaItem)] = typeof(FaixaDto),
         [typeof(CenarioResult)] = typeof(CenarioResultadoDto),
         [typeof(UsuarioPendenteItem)] = typeof(UsuarioPendenteDto),
+        [typeof(UsuarioAprovadoItem)] = typeof(UsuarioAprovadoDto),
         [typeof(UsuarioSyncResult)] = typeof(UsuarioSyncDto),
         [typeof(ApiKeyItem)] = typeof(ApiKeyDto),
         [typeof(GeneratedApiKeyResult)] = typeof(GeneratedApiKeyDto),
