@@ -132,7 +132,7 @@ jobs:
   e2e:
     if: github.event_name == 'push'
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.58.2 nao suporta ubuntu 26.04 (ubuntu-latest)
     steps:
       - uses: actions/checkout@v4
 
