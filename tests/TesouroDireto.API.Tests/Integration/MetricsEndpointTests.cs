@@ -87,6 +87,7 @@ public sealed class MetricsEndpointTests(ApiTestFactory factory) : IAsyncLifetim
     [Fact]
     public async Task Metrics_AfterCreateTributo_ShouldIncrementTributoConfigChangeSeries()
     {
+        var admin = await ActingUserSeed.SeedAdminAsync(factory, "sub-admin-metrics");
         var before = await ScrapeMetricsAsync();
         var createsBefore = ExtractCounterValue(before, "tributos_config_changes_total", "op=\"create\"");
 
@@ -98,7 +99,8 @@ public sealed class MetricsEndpointTests(ApiTestFactory factory) : IAsyncLifetim
             1,
             false);
 
-        var response = await _authenticatedClient.PostAsJsonAsync("/v1/configuracoes/tributos", command, CancellationToken.None);
+        var response = await ActingUserSeed.SendAsync(
+            _authenticatedClient, HttpMethod.Post, "/v1/configuracoes/tributos", command, admin.GoogleSub);
         response.StatusCode.Should().Be(HttpStatusCode.Created);
 
         var after = await ScrapeMetricsAsync();

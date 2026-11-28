@@ -1,5 +1,7 @@
 using System.Net;
+using System.Security.Claims;
 using Bunit;
+using Bunit.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using TesouroDireto.Web.Components.Pages;
@@ -17,6 +19,15 @@ public class TributosTests : TestContext
         $$"""
         [{"id":"{{TributoId}}","nome":"IOF","baseCalculo":"Rendimento","tipoCalculo":"TabelaDiaria","faixas":[],"ativo":true,"ordem":1,"cumulativo":false}]
         """;
+
+    public TributosTests()
+    {
+        this.AddTestAuthorization()
+            .SetAuthorized("admin@x")
+            .SetRoles("Admin")
+            .SetClaims(new Claim(ClaimTypes.NameIdentifier, "sub-admin-1"));
+        Services.AddScoped<IActingUserContext, ActingUserContext>();
+    }
 
     private FakeHttpMessageHandler ConfigureApi(
         string getResponseJson,

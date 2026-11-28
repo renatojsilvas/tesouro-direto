@@ -1,70 +1,70 @@
 import { test, expect } from "@playwright/test";
 import { navigateTo } from "./helpers";
 
-test.describe("Tributos Page", () => {
-  test.beforeEach(async ({ page }) => {
-    await navigateTo(page, "/tributos");
+// O site do E2E roda sem Google: ninguem loga. A pagina /tributos e exclusiva
+// de Admin, entao aqui provamos (a) que o anonimo nao a ve e (b) a regra real
+// na API do stack. O fluxo logado como admin e coberto por bUnit.
+const API = process.env.API_URL ?? "http://localhost:5000";
+const TRIBUTOS_URL = `${API}/v1/configuracoes/tributos`;
+const API_KEY = "CHANGE-ME-IN-PRODUCTION";
+const ADMIN_SUB = "e2e-admin-sub";
+
+test.describe("Tributos Page (anonimo)", () => {
+  test("anonimo em /tributos nao ve a tabela nem o botao e nao recebe 500", async ({
+    page,
+  }) => {
+    const response = await page.goto("/tributos");
+    expect(response).not.toBeNull();
+    expect(response!.status()).toBeLessThan(500);
+
+    // Sem Google configurado, o challenge de /tributos cai em /auth/login, que
+    // redireciona para a home: o anonimo termina fora da pagina protegida.
+    await expect(page).toHaveURL(/\/$/);
+    expect(new URL(page.url()).pathname).toBe("/");
+    await expect(page.locator("h1")).not.toHaveText("Tributos");
+    await expect(page.locator("[data-testid='tabela-tributos']")).toHaveCount(0);
+    await expect(page.locator("button#novo-tributo")).toHaveCount(0);
+    await expect(page.locator("[data-testid='btn-editar']")).toHaveCount(0);
   });
 
-  test("should display tributos table with data", async ({ page }) => {
-    await expect(page.locator("h1")).toContainText("Tributos");
-    await expect(
-      page.locator("[data-testid='tabela-tributos']")
-    ).toBeVisible();
-    await expect(
-      page.locator("[data-testid='tabela-tributos'] tbody tr")
-    ).not.toHaveCount(0);
+  test("menu nao mostra link de tributos para anonimo", async ({ page }) => {
+    await navigateTo(page, "/");
+    await expect(page.locator("nav")).toBeVisible();
+    await expect(page.locator("[data-testid='nav-tributos']")).toHaveCount(0);
+    await expect(page.locator("nav a[href='tributos']")).toHaveCount(0);
+  });
+});
+
+test.describe("API /v1/configuracoes/tributos (regra de admin)", () => {
+  const headers = { "X-Api-Key": API_KEY };
+
+  const corpo = (nome: string) => ({
+    nome,
+    baseCalculo: "Rendimento",
+    tipoCalculo: "AliquotaFixa",
+    faixas: [{ diasMin: 0, diasMax: 999, aliquota: 10 }],
+    ordem: 99,
+    cumulativo: false,
   });
 
-  test("should open and close create form", async ({ page }) => {
-    await page.click("button#novo-tributo");
-    await expect(page.locator("[data-testid='form-tributo']")).toBeVisible();
-    await expect(page.locator("input#nome")).toBeVisible();
-
-    await page.click("[data-testid='btn-cancelar']");
-    await expect(page.locator("[data-testid='form-tributo']")).toBeHidden();
+  test("GET segue aberto (200)", async ({ request }) => {
+    const res = await request.get(TRIBUTOS_URL, { headers });
+    expect(res.status()).toBe(200);
   });
 
-  test("should open edit form", async ({ page }) => {
-    await expect(
-      page.locator("[data-testid='tabela-tributos']")
-    ).toBeVisible();
-
-    await page.locator("[data-testid='btn-editar']").first().click();
-    await expect(page.locator("[data-testid='form-tributo']")).toBeVisible();
-    await expect(
-      page.locator("[data-testid='form-tributo'] .card-title")
-    ).toHaveText("Editar Tributo");
+  test("POST sem X-Acting-User-Sub devolve 403", async ({ request }) => {
+    const res = await request.post(TRIBUTOS_URL, {
+      headers,
+      data: corpo(`E2E Tax ${Date.now()}`),
+    });
+    expect(res.status()).toBe(403);
   });
 
-  test("should create a new tributo", async ({ page }) => {
-    const uniqueName = `E2E Tax ${Date.now()}`;
-
-    await page.click("button#novo-tributo");
-    await page.locator("input#nome").fill(uniqueName);
-    await page.locator("select#baseCalculo").selectOption("Rendimento");
-    await page.locator("select#tipoCalculo").selectOption("AliquotaFixa");
-    await page.locator("input#ordem").fill("99");
-
-    const faixaInputs = page.locator(
-      "[data-testid='form-tributo'] table tbody tr:first-child input"
-    );
-    await faixaInputs.nth(0).fill("0");
-    await faixaInputs.nth(1).fill("999");
-    await faixaInputs.nth(3).fill("10");
-
-    await page.locator("[data-testid='btn-salvar']").click();
-
-    // Wait for success or error
-    const sucesso = page.locator("[data-testid='sucesso']");
-    const erro = page.locator(".alert-danger");
-    await expect(sucesso.or(erro)).toBeVisible();
-
-    if (await erro.isVisible()) {
-      const msg = await erro.textContent();
-      throw new Error(`Create tributo error: ${msg}`);
-    }
-
-    await expect(sucesso).toContainText("Tributo criado");
+  test("POST com X-Acting-User-Sub de admin devolve 201", async ({ request }) => {
+    const res = await request.post(TRIBUTOS_URL, {
+      headers: { ...headers, "X-Acting-User-Sub": ADMIN_SUB },
+      data: corpo(`E2E Tax ${Date.now()}`),
+    });
+    expect(res.status(), await res.text()).toBe(201);
   });
 });

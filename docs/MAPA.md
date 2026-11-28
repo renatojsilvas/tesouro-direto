@@ -51,8 +51,8 @@ Projetos: `API`, `Web`, `Application`, `Domain`, `Infrastructure` + 6 projetos d
 | GET | `/precos?dataBase=yyyy-MM-dd` | `GetPrecosPorDataQuery` (array cru de `PrecoTaxaDiaDto` ordenado por `codigo` ASC; `X-Total-Count`, sem `Link`/`_links`; dia sem pregão → 200 `[]`; `dataBase` obrigatório, único parâmetro) | 200/400 | ← tarefa 78 |
 | GET | `/configuracoes/tributos` | `GetTributosQuery` | 200/400 |
 | GET | `/configuracoes/tributos/{id}` | `GetTributoByIdQuery` (recurso único; alvo do `Location` do 201) | 200/404 | ← tarefa 39 |
-| POST | `/configuracoes/tributos` | **`CreateTributoCommand` (corpo ligado direto)** — `Location` via `CreatedAtRoute` | 201/400 |
-| PUT | `/configuracoes/tributos/{id}` | `UpdateTributoCommand` (via `UpdateTributoRequest`) | 204/404/400 |
+| POST | `/configuracoes/tributos` | **`CreateTributoCommand` (corpo ligado direto)** — `Location` via `CreatedAtRoute` | 201/400/403 |
+| PUT | `/configuracoes/tributos/{id}` | `UpdateTributoCommand` (via `UpdateTributoRequest`) | 204/404/400/403 |
 | POST | `/simulador` | `SimularCommand` (via `SimularRequest`) | 200/400 |
 | POST | `/simulador/cenarios` | `SimularCenariosCommand` | 200/400 |
 

@@ -209,3 +209,12 @@ INSERT INTO feriados (id, data, descricao) VALUES
   (gen_random_uuid(), '2025-11-15', 'Proclamação da República'),
   (gen_random_uuid(), '2025-11-20', 'Consciência Negra'),
   (gen_random_uuid(), '2025-12-25', 'Natal');
+
+-- ============================================================
+-- Usuario admin (aprovado e ativo) para provar, na API real, a regra de
+-- POST/PUT /v1/configuracoes/tributos (X-Acting-User-Sub de admin).
+-- Nao truncamos `usuarios`: DELETE pontual mantem o seed idempotente.
+-- ============================================================
+DELETE FROM usuarios WHERE google_sub = 'e2e-admin-sub' OR email = 'e2e-admin@example.test';
+INSERT INTO usuarios (id, google_sub, email, nome, papel, aprovado, ativo, criado_em, aprovado_em) VALUES
+  ('b0000000-0000-0000-0000-000000000001', 'e2e-admin-sub', 'e2e-admin@example.test', 'E2E Admin', 'Admin', true, true, now(), now());
