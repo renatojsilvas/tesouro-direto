@@ -34,6 +34,14 @@ public sealed class SwaggerEndpointTests
         }
 
         [Fact]
+        public async Task GetUnknownSwaggerPath_InDevelopment_WithoutApiKey_ShouldReturn404()
+        {
+            var response = await _client.GetAsync("/swagger/nao-existe", CancellationToken.None);
+
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        [Fact]
         public async Task GetSwaggerJson_ShouldDescribeBusinessRoutesSecuritySchemeAndStringEnums()
         {
             var response = await _client.GetAsync("/swagger/v1/swagger.json", CancellationToken.None);
@@ -236,8 +244,6 @@ public sealed class SwaggerEndpointTests
                     config.AddInMemoryCollection(new Dictionary<string, string?>
                     {
                         ["ApiKey:Key"] = "test-key",
-                        ["ApiKey:ExcludedPaths:0"] = "/health",
-                        ["ApiKey:ExcludedPaths:1"] = "/metrics",
                         ["ConnectionStrings:DefaultConnection"] = FakeConnectionString,
                     });
                 });
@@ -246,146 +252,183 @@ public sealed class SwaggerEndpointTests
                 {
                     services.RemoveAll<IDatabaseInitializer>();
                     services.AddSingleton<IDatabaseInitializer, NoOpDatabaseInitializer>();
+                    services.AddSingleton<IStartupFilter, RemoteIpStartupFilter>();
                 });
             }
         }
     }
 
-    public sealed class ProductionLikeTests : IClassFixture<ProductionLikeTests.SwaggerProdFactory>
+    public sealed class DevelopmentSwaggerDisabledTests
     {
-        private const string ValidApiKey = "prod-like-swagger-test-key";
-        private readonly HttpClient _client;
-
-        public ProductionLikeTests(SwaggerProdFactory factory)
+        [Theory]
+        [InlineData("/swagger/index.html")]
+        [InlineData("/swagger/v1/swagger.json")]
+        public async Task Swagger_DisabledByConfiguration_InDevelopment_ShouldNotBeServed(string path)
         {
-            _client = factory.CreateClient();
+            using var factory = new ConfigurableSwaggerFactory("Development", "false");
+            var client = factory.CreateClient();
+
+            var anonymous = await client.GetAsync(path, CancellationToken.None);
+            anonymous.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            client.DefaultRequestHeaders.Add("X-Api-Key", ConfigurableSwaggerFactory.ValidApiKey);
+            var authenticated = await client.GetAsync(path, CancellationToken.None);
+            authenticated.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
+    }
 
-        [Fact]
-        public async Task GetSwaggerJson_WithoutApiKey_ShouldReturn200()
+    public sealed class ProductionSwaggerEnabledTests
+    {
+        [Theory]
+        [InlineData("/swagger/index.html")]
+        [InlineData("/swagger/v1/swagger.json")]
+        public async Task Swagger_EnabledByConfiguration_InProduction_FromUnknownOrigin_ShouldRequireServiceKey(string path)
         {
-            var response = await _client.GetAsync("/swagger/v1/swagger.json", CancellationToken.None);
+            using var factory = new ConfigurableSwaggerFactory("Production", "true");
+            var client = factory.CreateClient();
+
+            var anonymous = await client.GetAsync(path, CancellationToken.None);
+            anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+            client.DefaultRequestHeaders.Add("X-Api-Key", ConfigurableSwaggerFactory.ValidApiKey);
+            var response = await client.GetAsync(path, CancellationToken.None);
 
             response.StatusCode.Should().Be(HttpStatusCode.OK);
         }
+    }
 
-        [Fact]
-        public async Task GetSwaggerJson_WithApiKey_ShouldReturn200()
+    public sealed class ConfigurableSwaggerFactory(string environment, string? swaggerEnabled)
+        : WebApplicationFactory<Program>
+    {
+        public const string ValidApiKey = "prod-like-swagger-test-key";
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/swagger/v1/swagger.json");
-            request.Headers.Add("X-Api-Key", ValidApiKey);
+            builder.UseEnvironment(environment);
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                var values = new Dictionary<string, string?>
+                {
+                    ["ApiKey:Key"] = ValidApiKey,
+                    ["ConnectionStrings:DefaultConnection"] = FakeConnectionString,
+                };
+
+                if (swaggerEnabled is not null)
+                {
+                    values["Swagger:Enabled"] = swaggerEnabled;
+                }
+
+                config.AddInMemoryCollection(values);
+            });
+
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IDatabaseInitializer>();
+                services.AddSingleton<IDatabaseInitializer, NoOpDatabaseInitializer>();
+                services.AddSingleton<IStartupFilter, RemoteIpStartupFilter>();
+            });
+        }
+    }
+
+    public sealed class ProductionLikeTests : IDisposable
+    {
+        private readonly ConfigurableSwaggerFactory _factory = new("Production", swaggerEnabled: null);
+        private readonly HttpClient _client;
+
+        public ProductionLikeTests()
+        {
+            _client = _factory.CreateClient();
+        }
+
+        public void Dispose() => _factory.Dispose();
+
+        [Theory]
+        [InlineData("/swagger")]
+        [InlineData("/swagger/index.html")]
+        [InlineData("/swagger/v1/swagger.json")]
+        [InlineData("/Swagger/v1/swagger.json")]
+        public async Task Swagger_ByDefaultInProduction_WithoutApiKey_ShouldReturn401(string path)
+        {
+            var response = await _client.GetAsync(path, CancellationToken.None);
+
+            response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        [Theory]
+        [InlineData("/swagger")]
+        [InlineData("/swagger/index.html")]
+        [InlineData("/swagger/v1/swagger.json")]
+        [InlineData("/Swagger/v1/swagger.json")]
+        public async Task Swagger_ByDefaultInProduction_WithServiceKey_ShouldReturn404(string path)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add("X-Api-Key", ConfigurableSwaggerFactory.ValidApiKey);
 
             var response = await _client.SendAsync(request, CancellationToken.None);
 
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
-        [Fact]
-        public async Task GetSwaggerUi_WithoutApiKey_ShouldReturn200()
+        [Theory]
+        [InlineData("/swagger")]
+        [InlineData("/swagger/index.html")]
+        [InlineData("/swagger/v1/swagger.json")]
+        public async Task Swagger_ByDefaultInProduction_DirectFromInternalIp_WithoutKey_ShouldReturn404(string path)
         {
-            var response = await _client.GetAsync("/swagger/index.html", CancellationToken.None);
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add(RemoteIpStartupFilter.Header, "172.18.0.1");
 
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var response = await _client.SendAsync(request, CancellationToken.None);
+
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
-        [Fact]
-        public async Task Metrics_ShouldNotIncludeSwaggerPathInHttpMetricsSeries()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("true")]
+        public async Task Metrics_ShouldNotIncludeSwaggerOrMetricsPathsInHttpMetricsSeries(string? swaggerEnabled)
         {
-            var emptyBefore = await ScrapeHttpMetricSumAsync("endpoint=\"\"");
+            using var factory = new ConfigurableSwaggerFactory("Production", swaggerEnabled);
+            var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Api-Key", ConfigurableSwaggerFactory.ValidApiKey);
+            var anonymousClient = factory.CreateClient();
 
-            using (var request = new HttpRequestMessage(HttpMethod.Get, "/swagger/v1/swagger.json"))
+            foreach (var series in new[] { "http_requests_received_total", "http_request_duration_seconds_count" })
             {
-                request.Headers.Add("X-Api-Key", ValidApiKey);
-                var swaggerResponse = await _client.SendAsync(request, CancellationToken.None);
-                swaggerResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+                var before = await ScrapeHttpMetricSumAsync(client, series);
+
+                foreach (var path in new[] { "/swagger/v1/swagger.json", "/swagger/index.html", "/metrics", "/health/live" })
+                {
+                    await client.GetAsync(path, CancellationToken.None);
+                }
+
+                var rejected = await anonymousClient.GetAsync("/metrics/", CancellationToken.None);
+                rejected.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+                var afterInfra = await ScrapeHttpMetricSumAsync(client, series);
+                (afterInfra - before).Should().Be(0,
+                    $"/swagger, /metrics e /health ficam fora do UseHttpMetrics e não podem mexer em {series}");
+
+                await client.GetAsync("/", CancellationToken.None);
+
+                var afterBusiness = await ScrapeHttpMetricSumAsync(client, series);
+                (afterBusiness - afterInfra).Should().Be(1,
+                    $"positivo de controle: a rota \"/\" é instrumentada por {series}, então o delta zero acima não é vácuo");
             }
-
-            var emptyAfterSwagger = await ScrapeHttpMetricSumAsync("endpoint=\"\"");
-            emptyAfterSwagger.Should().Be(emptyBefore,
-                "hits em /swagger são excluídos do UseHttpMetrics e não devem incrementar nenhuma série "
-                + "http_* com endpoint=\"\" (mesmo tratamento dado a /health*+/metrics na tarefa 29). "
-                + "A asserção é por DELTA e não por ausência absoluta porque o registry do prometheus-net "
-                + "é estático/global do processo — outras classes de teste (ex.: 401 do ApiKeyMiddleware, "
-                + "que curto-circuita antes do roteamento) já podem ter produzido endpoint=\"\".");
-
-            // Positivo de controle via code="500", não via endpoint="/_test/throw": desde que
-            // UseHttpMetrics passou a envolver o UseExceptionHandler (fix do label `code`
-            // reportar o status real em requisições com exceção — ver
-            // HttpMetricsExceptionOrderingTests), o UseExceptionHandler limpa o endpoint
-            // resolvido (context.SetEndpoint(null)) antes de reescrever a resposta para 5xx,
-            // então a série final gravada para /_test/throw carrega endpoint="" (não mais o
-            // path). O código de status, porém, é gravado corretamente como 500 — e é esse o
-            // sinal que prova que UseHttpMetrics está ativo e o scrape não é vácuo.
-            var throwBefore = await ScrapeHttpMetricSumAsync("code=\"500\"");
-
-            using (var request = new HttpRequestMessage(HttpMethod.Get, "/_test/throw"))
-            {
-                request.Headers.Add("X-Api-Key", ValidApiKey);
-                await _client.SendAsync(request, CancellationToken.None);
-            }
-
-            var throwAfter = await ScrapeHttpMetricSumAsync("code=\"500\"");
-            throwAfter.Should().BeGreaterThan(throwBefore,
-                "positivo de controle: a rota roteada /_test/throw É instrumentada e o label code "
-                + "reflete o status real (500), provando que UseHttpMetrics está ativo e o scrape "
-                + "funciona (senão o delta acima seria vácuo).");
         }
 
-        private async Task<double> ScrapeHttpMetricSumAsync(string labelToken)
+        private static async Task<double> ScrapeHttpMetricSumAsync(HttpClient client, string series)
         {
-            var response = await _client.GetAsync("/metrics", CancellationToken.None);
+            var response = await client.GetAsync("/metrics", CancellationToken.None);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
             var body = await response.Content.ReadAsStringAsync(CancellationToken.None);
 
-            double sum = 0;
-            foreach (var line in body.Split('\n'))
-            {
-                if (line.Length == 0 || line[0] == '#')
-                {
-                    continue;
-                }
-
-                if (!line.StartsWith("http_request_duration_seconds_count", StringComparison.Ordinal)
-                    && !line.StartsWith("http_requests_received_total", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (!line.Contains(labelToken, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                var lastSpace = line.LastIndexOf(' ');
-                if (lastSpace >= 0 && double.TryParse(
-                        line[(lastSpace + 1)..],
-                        System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out var value))
-                {
-                    sum += value;
-                }
-            }
-
-            return sum;
-        }
-
-        public sealed class SwaggerProdFactory : WebApplicationFactory<Program>
-        {
-            protected override void ConfigureWebHost(IWebHostBuilder builder)
-            {
-                builder.UseEnvironment("Testing");
-                builder.ConfigureAppConfiguration((_, config) =>
-                {
-                    config.AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["ApiKey:Key"] = ValidApiKey,
-                        ["ApiKey:ExcludedPaths:0"] = "/health",
-                        ["ApiKey:ExcludedPaths:1"] = "/metrics",
-                        ["ApiKey:ExcludedPaths:2"] = "/swagger",
-                        ["ConnectionStrings:DefaultConnection"] = FakeConnectionString,
-                    });
-                });
-            }
+            return body.Split('\n')
+                .Where(line => line.StartsWith(series + "{", StringComparison.Ordinal))
+                .Sum(line => double.Parse(
+                    line[(line.LastIndexOf(' ') + 1)..],
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture));
         }
     }
 

@@ -63,8 +63,6 @@ public sealed class HttpMetricsExclusionTests : IClassFixture<HttpMetricsExclusi
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ApiKey:Key"] = "test-key",
-                    ["ApiKey:ExcludedPaths:0"] = "/health",
-                    ["ApiKey:ExcludedPaths:1"] = "/metrics",
                     ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=fake;Username=fake;Password=fake"
                 });
             });

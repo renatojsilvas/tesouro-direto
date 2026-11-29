@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi.Models;
 using Prometheus;
 using TesouroDireto.API.Extensions;
+using TesouroDireto.API.Http;
 using TesouroDireto.API.OpenApi;
 using TesouroDireto.Infrastructure.Persistence;
 using TesouroDireto.Infrastructure.RateLimiting;
@@ -29,6 +30,7 @@ public static class DependencyInjection
 
         services.AddHealthChecks().AddDbContextCheck<AppDbContext>().ForwardToPrometheus();
         services.AddSingleton<IDatabaseInitializer, DatabaseInitializer>();
+        services.AddSingleton<OperationsAccessPolicy>();
         services.AddScoped<IDatabaseMigrator, EfCoreDatabaseMigrator>();
         services.ConfigureHttpJsonOptions(options =>
         {

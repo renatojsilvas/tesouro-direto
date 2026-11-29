@@ -52,7 +52,7 @@ flowchart TB
     browser -->|HTTP| nginx
     nginx -->|"/"| web
     nginx -->|"/api/"| app
-    nginx -.->|"/api/swagger, /api/metrics — só localhost (túnel SSH)"| app
+    nginx -.->|"/api/swagger, /api/metrics — pelo proxy, a app exige a chave de serviço"| app
     web -->|HTTP + X-Api-Key| app
     app --> db
     app -->|EF Core write / Dapper read| db
@@ -104,9 +104,16 @@ PostgreSQL, tabelas `snake_case`: `titulos`, `precos_taxas` (FK `titulo_id`), `t
 
 Base local: `http://localhost:5000`. Em produção, via nginx: `http://SEU_HOST:3080/api`.
 
-**Autenticação:** toda rota de negócio exige o header `X-Api-Key`. São **isentas**: `/health*`, `/metrics` e `/swagger`. Falha de autenticação retorna `401` em `application/problem+json`.
+**Autenticação:** toda rota de negócio exige o header `X-Api-Key`. Apenas `/health*` é **isento** em todos os ambientes (`ApiKey:ExcludedPaths`). Falha de autenticação retorna `401` em `application/problem+json`.
 
-**Swagger (OpenAPI):** UI sempre montada em `/swagger`, sem exigir chave. Em produção o acesso é **só por túnel SSH** (o nginx bloqueia origem externa em `/api/swagger`) — ver [Deploy e operação](#deploy-e-operação).
+**Métricas e Swagger (`/metrics` e `/swagger`):** as duas rotas seguem a mesma regra de acesso. Em `Development` e `Testing` são abertas. Nos demais ambientes, respondem sem chave só quando as **duas** condições valem:
+
+- a requisição não passou por proxy: nenhum dos headers `X-Forwarded-For`, `X-Original-For`, `X-Real-IP`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Prefix` ou `Forwarded` está presente;
+- o IP de origem é loopback ou de rede privada (`10/8`, `172.16/12`, `192.168/16`, `::1`, `fc00::/7`, inclusive IPv4 mapeado em IPv6).
+
+É o caso do scrape do Alloy (`app:8080`, pela rede do compose). Fora disso, só a **chave de serviço** libera: chave de cliente (`td_`) recebe `401`, porque as métricas têm labels por cliente. Listar essas rotas em `ApiKey:ExcludedPaths` não muda a regra.
+
+**Swagger (OpenAPI):** além da regra de acesso, é ligado por `Swagger:Enabled` (variável de ambiente `Swagger__Enabled`, com valor `true` ou `false`; vazio ou qualquer outro valor impede a API de subir). Sem a chave definida, fica ligado só em `Development`. Ligar não abre acesso externo. Desligado, não é servido: quem passa pela regra de acesso (acesso interno direto ou chave de serviço) recebe `404`; os demais, `401`.
 
 ### Rotas
 
@@ -116,7 +123,7 @@ As rotas de **leitura de negócio** (as `GET` da tabela abaixo, exceto `/health*
 |--------|------|:----:|-----------|
 | `GET` | `/health`, `/health/ready` | — | Readiness (checa o banco); `503` se o DB estiver fora. |
 | `GET` | `/health/live` | — | Liveness (não toca o banco). |
-| `GET` | `/metrics` | — | Métricas Prometheus. |
+| `GET` | `/metrics` | interno ou chave de serviço | Métricas Prometheus. Sem chave só em `Development`/`Testing` ou em acesso direto (sem proxy) a partir de loopback ou rede privada. |
 | `GET` | `/titulos?indexador&vencido` | `X-Api-Key` | Lista títulos (filtros opcionais); itens trazem `_links`. |
 | `GET` | `/titulos/{codigo}` | `X-Api-Key` | Título por `codigo` (recurso único, `_links`). |
 | `GET` | `/titulos/{codigo}/preco-atual` | `X-Api-Key` | Preço/taxa mais recente por `codigo`. |
@@ -201,7 +208,7 @@ docker compose up -d --build
 
 Na inicialização a API roda as **migrations** e o **seed idempotente** (tributos IOF/IR + feriados). Endpoints:
 
-- API — `http://localhost:5000` (Swagger em `http://localhost:5000/swagger`)
+- API — `http://localhost:5000` (o compose sobe em `Production`, então o Swagger vem desligado; ver [API](#api))
 - Web (Blazor) — `http://localhost:5275`
 - Alloy (debug) — `http://localhost:12345`: UI do agente (status dos componentes de scrape/tail); métricas e logs em si não têm UI local, vão direto para o Grafana Cloud.
 
@@ -250,14 +257,18 @@ cd tests/TesouroDireto.E2E.Tests && npm ci && npx playwright install --with-deps
 
 ### Acesso às ferramentas de operação (túnel SSH)
 
-O Swagger e o endpoint `/metrics` da API em produção só respondem a `127.0.0.1` no nginx (`allow 127.0.0.1; deny all`, `infra/nginx/tesouro-direto.conf:75-91`). Não existe mais Grafana nem Prometheus locais para tunelar — métricas, logs, dashboards e alerting vivem no Grafana Cloud (ver [Dashboards e alertas](#dashboards-e-alertas) abaixo). O acesso operacional que ainda exige túnel SSH:
+O container `app` publica a porta em `127.0.0.1:5000` na VPS. O túnel vai direto na aplicação, sem passar pelo nginx:
 
 ```bash
-ssh -L 3080:localhost:3080 SEU_USUARIO@SEU_HOST
-# depois, no navegador local:
-#   Swagger  → http://localhost:3080/api/swagger
-#   Métricas → http://localhost:3080/api/metrics
+ssh -L 5000:localhost:5000 SEU_USUARIO@SEU_HOST
+# depois, na máquina local:
+#   Métricas → http://localhost:5000/metrics
+#   Swagger  → http://localhost:5000/swagger (só com Swagger__Enabled=true)
 ```
+
+Nesse caminho as duas rotas respondem sem chave: o container enxerga como origem o gateway da rede Docker (IP privado) e não há header de proxy. O Swagger vem desligado em produção. Para ligá-lo, defina `Swagger__Enabled=true` (ou `false` para desligar; vazio ou outro valor derruba o boot) no `environment` do serviço `app` no `docker-compose.yml` e recrie o container. Só o `.env` não basta, porque o compose não repassa essa variável. Edição feita direto na VPS é desfeita pelo `git reset --hard` do próximo deploy: para tornar a mudança permanente, é preciso commitá-la.
+
+Pelo nginx, a aplicação trata a requisição como vinda de proxy e exige a chave de serviço nas duas rotas, mesmo com o Swagger ligado. Isso vale também para caminhos que não casam com os `location` restritos a `127.0.0.1` (`/api/swagger` e `/api/metrics`, em `infra/nginx/tesouro-direto.conf`), como variações de maiúsculas, que caem em `location /api/`. Não existe mais Grafana nem Prometheus locais para tunelar — métricas, logs, dashboards e alerting vivem no Grafana Cloud (ver [Dashboards e alertas](#dashboards-e-alertas) abaixo).
 
 A UI de debug do Alloy (`127.0.0.1:12345` no host) não passa pelo nginx; para inspecioná-la, tunele a porta direto (`ssh -L 12345:localhost:12345 SEU_USUARIO@SEU_HOST`).
 
