@@ -31,7 +31,7 @@ app.UseMiddleware<ForwardedPrefixMiddleware>();
 // try/finally antes do status ser reescrito, e o label `code` fica errado — mascarando
 // incidentes no alerta td-http-5xx-alto. Ver docs/PLANO.md (tarefa 29) e
 // tests/.../HttpMetricsExceptionOrderingTests.cs.
-var httpMetricsExcludedPaths = app.Configuration.GetSection("ApiKey:ExcludedPaths").Get<string[]>() ?? [];
+string[] httpMetricsExcludedPaths = ["/health", "/metrics", "/swagger"];
 app.UseWhen(
     ctx => !httpMetricsExcludedPaths.Any(p =>
         ctx.Request.Path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase)),
@@ -41,10 +41,19 @@ app.UseExceptionHandler();
 
 app.UseSerilogDefaults();
 
-app.UseSwagger();
-app.UseSwaggerUI();
-
 app.UseMiddleware<ApiKeyMiddleware>();
+
+if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment()))
+{
+    app.UseWhen(
+        ctx => OperationsAccessPolicy.Protects(ctx.Request.Path),
+        branch =>
+        {
+            branch.UseSwagger();
+            branch.UseSwaggerUI();
+        });
+}
+
 app.UseRateLimiter();
 
 app.MapHealthChecks("/health");

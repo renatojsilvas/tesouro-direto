@@ -35,7 +35,7 @@ public sealed class HttpMetricsExceptionOrderingTests : IClassFixture<HttpMetric
         var after = await ScrapeAsync();
 
         // Nesta factory, a ÚNICA rota jamais exercitada (fora do scrape de /metrics, que nem
-        // é instrumentado — está em ApiKey:ExcludedPaths) é /_test/throw. Não é preciso filtrar
+        // é instrumentado — está na lista de exclusão do UseHttpMetrics) é /_test/throw. Não é preciso filtrar
         // por "endpoint": o label code por si só já identifica a série gerada por esta chamada.
         // Achado factual (calibrado contra o corpo real de /metrics): o UseExceptionHandler
         // limpa o endpoint resolvido (context.SetEndpoint(null)) antes de reescrever a resposta,
@@ -90,8 +90,6 @@ public sealed class HttpMetricsExceptionOrderingTests : IClassFixture<HttpMetric
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ApiKey:Key"] = ApiKeyValue,
-                    ["ApiKey:ExcludedPaths:0"] = "/health",
-                    ["ApiKey:ExcludedPaths:1"] = "/metrics",
                     ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=fake;Username=fake;Password=fake"
                 });
             });

@@ -13,10 +13,13 @@ public static class ApiKeyGuard
         "dev-local-key",
     };
 
+    public static bool IsLocalEnvironment(string environmentName) =>
+        string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(environmentName, "Testing", StringComparison.OrdinalIgnoreCase);
+
     public static void Validate(string environmentName, string? configuredKey)
     {
-        if (string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(environmentName, "Testing", StringComparison.OrdinalIgnoreCase))
+        if (IsLocalEnvironment(environmentName))
         {
             return;
         }

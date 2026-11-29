@@ -8,11 +8,13 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
 using Prometheus;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
+using TesouroDireto.API.Http;
 using TesouroDireto.API.Middleware;
 using TesouroDireto.Application.ApiKeys;
 using TesouroDireto.Domain.ApiKeys;
@@ -110,11 +112,11 @@ public sealed class ApiKeyMiddlewareTests : IClassFixture<ApiKeyMiddlewareTests.
     }
 
     [Fact]
-    public async Task Request_ToSwaggerPath_WithoutApiKey_ShouldReturn200()
+    public async Task Request_ToSwaggerPath_InTesting_WhenSwaggerIsNotMounted_WithoutApiKey_ShouldReturn404()
     {
         var response = await _client.GetAsync("/swagger/index.html", CancellationToken.None);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -231,8 +233,6 @@ public sealed class ApiKeyMiddlewareTests : IClassFixture<ApiKeyMiddlewareTests.
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ApiKey:Key"] = ValidApiKey,
-                    ["ApiKey:ExcludedPaths:0"] = "/health",
-                    ["ApiKey:ExcludedPaths:1"] = "/swagger",
                     ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=fake;Username=fake;Password=fake"
                 });
             });
@@ -360,7 +360,10 @@ public sealed class ApiKeyMiddlewareLogContextTests
         var authFailureLimiter = new InMemoryAuthFailureRateLimiter(
             new AuthFailureRateLimitingOptions(1000, TimeSpan.FromMinutes(1)));
 
-        return new ApiKeyMiddleware(next, configuration, NullLogger<ApiKeyMiddleware>.Instance, authFailureLimiter);
+        var operationsAccessPolicy = new OperationsAccessPolicy(new HostingEnvironment { EnvironmentName = "Production" });
+
+        return new ApiKeyMiddleware(
+            next, configuration, NullLogger<ApiKeyMiddleware>.Instance, authFailureLimiter, operationsAccessPolicy);
     }
 
     private static IReadOnlyDictionary<string, LogEventPropertyValue> CaptureLogContextProperties()

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Serilog;
 using Serilog.Context;
+using TesouroDireto.API.Http;
 using TesouroDireto.Application.ApiKeys;
 using TesouroDireto.Domain.ApiKeys;
 using TesouroDireto.Infrastructure.Observability;
@@ -29,6 +30,7 @@ public sealed class ApiKeyMiddleware
     private readonly RequestDelegate _next;
     private readonly ILogger<ApiKeyMiddleware> _logger;
     private readonly IAuthFailureRateLimiter _authFailureLimiter;
+    private readonly OperationsAccessPolicy _operationsAccessPolicy;
     private readonly string _configuredKey;
     private readonly string[] _excludedPaths;
 
@@ -36,18 +38,26 @@ public sealed class ApiKeyMiddleware
         RequestDelegate next,
         IConfiguration configuration,
         ILogger<ApiKeyMiddleware> logger,
-        IAuthFailureRateLimiter authFailureLimiter)
+        IAuthFailureRateLimiter authFailureLimiter,
+        OperationsAccessPolicy operationsAccessPolicy)
     {
         _next = next;
         _logger = logger;
         _authFailureLimiter = authFailureLimiter;
+        _operationsAccessPolicy = operationsAccessPolicy;
         _configuredKey = configuration["ApiKey:Key"] ?? string.Empty;
         _excludedPaths = configuration.GetSection("ApiKey:ExcludedPaths").Get<string[]>() ?? [];
     }
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (IsExcludedPath(context.Request.Path))
+        var isOperationsPath = OperationsAccessPolicy.Protects(context.Request.Path);
+
+        var isAnonymousAllowed = isOperationsPath
+            ? _operationsAccessPolicy.AllowsWithoutKey(context)
+            : IsExcludedPath(context.Request.Path);
+
+        if (isAnonymousAllowed)
         {
             await _next(context);
             return;
@@ -76,7 +86,7 @@ public sealed class ApiKeyMiddleware
             return;
         }
 
-        var clienteId = await TryResolveClienteIdAsync(context, providedKey);
+        var clienteId = isOperationsPath ? null : await TryResolveClienteIdAsync(context, providedKey);
 
         if (clienteId is null)
         {
