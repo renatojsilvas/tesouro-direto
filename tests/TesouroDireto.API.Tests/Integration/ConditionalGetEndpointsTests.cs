@@ -1,8 +1,11 @@
 using System.Net;
+using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using TesouroDireto.Application.Tributos;
 using TesouroDireto.Domain.PrecosTaxas;
 using TesouroDireto.Domain.Titulos;
+using TesouroDireto.Domain.Tributos;
 using TesouroDireto.Infrastructure.Persistence;
 
 namespace TesouroDireto.API.Tests.Integration;
@@ -207,5 +210,46 @@ public sealed class ConditionalGetEndpointsTests(ApiTestFactory factory) : IAsyn
 
         afterNewPreco.StatusCode.Should().Be(HttpStatusCode.OK);
         afterNewPreco.Headers.ETag!.Tag.Should().NotBe(etag);
+    }
+
+    [Fact]
+    public async Task GetTributos_AfterUpdatingAliquota_ShouldReturn200WithNewEtagAndNewValueEvenWithStaleIfNoneMatch()
+    {
+        const string uri = "/v1/configuracoes/tributos";
+        var admin = await ActingUserSeed.SeedAdminAsync(factory);
+        var tributoId = Guid.Empty;
+
+        await factory.SeedAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<AppDbContext>();
+            var faixas = new[] { Faixa.Create(0, 180, null, 22.5m).Value };
+            var tributo = Tributo.Create("IR ETag", BaseCalculo.Rendimento, TipoCalculo.FaixaPorDias, faixas, 1, false).Value;
+            await db.Tributos.AddAsync(tributo);
+            await db.SaveChangesAsync();
+            tributoId = tributo.Id;
+        });
+
+        var first = await _client.GetAsync(uri, CancellationToken.None);
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        var etag = first.Headers.ETag!.Tag;
+        var original = await first.Content.ReadFromJsonAsync<List<TributoDto>>(cancellationToken: CancellationToken.None);
+        original.Should().ContainSingle().Which.Faixas.Should().ContainSingle().Which.Aliquota.Should().Be(22.5m);
+
+        using var stillMatching = ConditionalGet(uri, etag);
+        var stillMatchingResponse = await _client.SendAsync(stillMatching, CancellationToken.None);
+        stillMatchingResponse.StatusCode.Should().Be(HttpStatusCode.NotModified);
+
+        var update = await ActingUserSeed.SendAsync(
+            _client, HttpMethod.Put, $"{uri}/{tributoId}",
+            new { Ativo = true, Faixas = new[] { new FaixaDto(0, 180, null, 15m) } }, admin.GoogleSub);
+        update.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using var staleRequest = ConditionalGet(uri, etag);
+        var afterUpdate = await _client.SendAsync(staleRequest, CancellationToken.None);
+
+        afterUpdate.StatusCode.Should().Be(HttpStatusCode.OK);
+        afterUpdate.Headers.ETag!.Tag.Should().NotBe(etag);
+        var updated = await afterUpdate.Content.ReadFromJsonAsync<List<TributoDto>>(cancellationToken: CancellationToken.None);
+        updated.Should().ContainSingle().Which.Faixas.Should().ContainSingle().Which.Aliquota.Should().Be(15m);
     }
 }

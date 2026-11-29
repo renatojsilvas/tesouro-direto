@@ -169,6 +169,7 @@ public static class DependencyInjection
             new CachedContentVersionProvider(
                 sp.GetRequiredService<ContentVersionProvider>(),
                 sp.GetRequiredService<IMemoryCache>(),
+                sp.GetRequiredService<MemoryCacheInvalidator>(),
                 sp.GetRequiredService<IConfiguration>()));
 
         services.AddHttpClient<ICsvImportService, CsvImportService>(client =>
