@@ -16,6 +16,7 @@ namespace TesouroDireto.Infrastructure.Tests.Observability;
 
 public sealed class ImportTipoDesconhecidoTests
 {
+    private const string TextoDoAvisoCitadoNoAlerta = "tipo desconhecido";
     private const string MetricName = "import_titulos_tipo_desconhecido_total";
     private static readonly DateOnly Vencimento = new(2040, 1, 1);
 
@@ -42,15 +43,16 @@ public sealed class ImportTipoDesconhecidoTests
     {
         SetupCsv("Tesouro Inventado 2040");
         SetupTituloInexistente();
-        var antes = Valor();
+        var antes = await ValorAsync();
 
         var result = await _handler.Handle(new ImportCsvCommand(), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.TitulosCriados.Should().Be(1);
-        (Valor() - antes).Should().Be(1);
+        (await ValorAsync() - antes).Should().Be(1);
         var aviso = _logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Message.Contains("Tesouro Inventado 2040")).Subject;
         aviso.Message.Should().Contain("deduzida");
+        aviso.Message.Should().Contain(TextoDoAvisoCitadoNoAlerta);
         aviso.Message.Should().Contain("Prefixado");
     }
 
@@ -59,12 +61,12 @@ public sealed class ImportTipoDesconhecidoTests
     {
         SetupCsv("Tesouro Selic");
         SetupTituloInexistente();
-        var antes = Valor();
+        var antes = await ValorAsync();
 
         var result = await _handler.Handle(new ImportCsvCommand(), CancellationToken.None);
 
         result.Value.TitulosCriados.Should().Be(1);
-        (Valor() - antes).Should().Be(0);
+        (await ValorAsync() - antes).Should().Be(0);
         _logger.Entries.Should().NotContain(e => e.Level == LogLevel.Warning);
     }
 
@@ -76,12 +78,12 @@ public sealed class ImportTipoDesconhecidoTests
         var existente = Titulo.Create(tipo, DataVencimento.Create(Vencimento).Value).Value;
         _titulos.GetByTipoAndVencimentoAsync(Arg.Any<TipoTitulo>(), Arg.Any<DataVencimento>(), Arg.Any<CancellationToken>())
             .Returns(Result<Titulo>.Success(existente));
-        var antes = Valor();
+        var antes = await ValorAsync();
 
         var result = await _handler.Handle(new ImportCsvCommand(), CancellationToken.None);
 
         result.Value.TitulosCriados.Should().Be(0);
-        (Valor() - antes).Should().Be(0);
+        (await ValorAsync() - antes).Should().Be(0);
         _logger.Entries.Should().NotContain(e => e.Level == LogLevel.Warning);
     }
 
@@ -90,11 +92,11 @@ public sealed class ImportTipoDesconhecidoTests
     {
         SetupCsv("Tesouro Inventado 2040", linhas: 3);
         SetupTituloInexistente();
-        var antes = Valor();
+        var antes = await ValorAsync();
 
         await _handler.Handle(new ImportCsvCommand(), CancellationToken.None);
 
-        (Valor() - antes).Should().Be(1);
+        (await ValorAsync() - antes).Should().Be(1);
         _logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("Tesouro Inventado 2040"))
             .Should().Be(1);
     }
@@ -109,8 +111,16 @@ public sealed class ImportTipoDesconhecidoTests
         System.Text.Encoding.UTF8.GetString(stream.ToArray()).Should().MatchRegex($"\\n{MetricName} [0-9.eE+]+\\n");
     }
 
-    private static double Valor() =>
-        Metrics.CreateCounter(MetricName, "help").Value;
+    private static async Task<double> ValorAsync()
+    {
+        _ = new BusinessMetrics();
+        using var stream = new MemoryStream();
+        await Metrics.DefaultRegistry.CollectAndExportAsTextAsync(stream);
+        var texto = System.Text.Encoding.UTF8.GetString(stream.ToArray());
+        var match = System.Text.RegularExpressions.Regex.Match(texto, $"(?m)^{MetricName} ([0-9.eE+-]+)$");
+        match.Success.Should().BeTrue();
+        return double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     private void SetupTituloInexistente() =>
         _titulos.GetByTipoAndVencimentoAsync(Arg.Any<TipoTitulo>(), Arg.Any<DataVencimento>(), Arg.Any<CancellationToken>())

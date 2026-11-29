@@ -52,6 +52,10 @@ public class ImportAlertRulesContractTests
             comparador: "gt",
             limiar: "0",
             duracao: "5m");
+
+        var descricao = Texto(Mapa(Regra("td-import-tipo-desconhecido"), "annotations"), "description");
+        Assert.Contains("\"tipo desconhecido\"", descricao);
+        Assert.Contains("TipoTitulo.All", descricao);
     }
 
     private static T ColetorRegistrado<T>(string prefixo) where T : Collector =>
