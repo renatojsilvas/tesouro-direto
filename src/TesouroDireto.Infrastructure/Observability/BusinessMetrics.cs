@@ -45,6 +45,10 @@ public sealed class BusinessMetrics : IBusinessMetrics
             LabelNames = ["kind"]
         });
 
+    private static readonly Counter ImportTitulosTipoDesconhecidoTotal = Metrics.CreateCounter(
+        "import_titulos_tipo_desconhecido_total",
+        "Total de títulos criados na importação de CSV com tipo fora de TipoTitulo.All (indexador deduzido pelo nome).");
+
     private static readonly Counter TributosConfigChangesTotal = Metrics.CreateCounter(
         "tributos_config_changes_total",
         "Total de alterações de configuração de tributos, por operação (create|update).",
@@ -89,6 +93,8 @@ public sealed class BusinessMetrics : IBusinessMetrics
 
     public void RecordPricesProcessed(string kind, long count) =>
         ImportPricesProcessedTotal.WithLabels(kind).Inc(count);
+
+    public void RecordTituloTipoDesconhecido() => ImportTitulosTipoDesconhecidoTotal.Inc();
 
     public void RecordTributoConfigChange(string op) =>
         TributosConfigChangesTotal.WithLabels(op).Inc();

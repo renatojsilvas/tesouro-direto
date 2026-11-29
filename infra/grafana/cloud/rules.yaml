@@ -233,6 +233,45 @@ groups:
         labels:
           severity: warning
         isPaused: false
+      - uid: td-import-tipo-desconhecido
+        title: Título de tipo desconhecido na importação
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __DS_PROM__
+            model:
+              expr: increase(import_titulos_tipo_desconhecido_total{job="tesouro-direto-api"}[24h])
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 0
+                    type: gt
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        dashboardUid: ""
+        panelId: 0
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          summary: Import criou título com tipo fora de TipoTitulo.All nas últimas 24h
+          description: O indexador e o cupom desse título foram deduzidos pelo nome e podem estar errados. Procure o aviso "tipo desconhecido" no log da API, confira o produto no Tesouro Transparente e acrescente o tipo em TipoTitulo.All com indexador e cupom corretos.
+        labels:
+          severity: warning
+        isPaused: false
       - uid: td-feriados-import-falha
         title: Falha de import de feriados
         condition: C

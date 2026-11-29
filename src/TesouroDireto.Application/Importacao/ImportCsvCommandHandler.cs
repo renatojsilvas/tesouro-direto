@@ -186,6 +186,15 @@ public sealed class ImportCsvCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
+        if (!tipoResult.Value.IsConhecido)
+        {
+            logger.LogWarning(
+                "Título criado com tipo desconhecido {TipoTitulo} (vencimento {DataVencimento}): classificação deduzida pelo nome, indexador {Indexador}, paga juros semestrais {PagaJurosSemestrais}, cupom anual assumido {TaxaCupomAnual}. Conferir e, se for um produto novo, acrescentar em TipoTitulo.All",
+                tipoResult.Value.Name, record.DataVencimento, tipoResult.Value.Indexador,
+                tipoResult.Value.PagaJurosSemestrais, tipoResult.Value.TaxaCupomAnual);
+            metrics.RecordTituloTipoDesconhecido();
+        }
+
         cache[key] = tituloResult.Value;
         return (tituloResult.Value, true);
     }
