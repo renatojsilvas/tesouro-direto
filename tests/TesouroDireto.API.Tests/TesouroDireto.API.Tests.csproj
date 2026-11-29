@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TesouroDireto.API\TesouroDireto.API.csproj" />
+    <ProjectReference Include="..\..\src\TesouroDireto.Web\TesouroDireto.Web.csproj" Aliases="WebApp" />
   </ItemGroup>
 
 </Project>
