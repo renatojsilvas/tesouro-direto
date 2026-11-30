@@ -12,6 +12,8 @@ public interface IBusinessMetrics
 
     void RecordPricesProcessed(string kind, long count);
 
+    void RecordTituloTipoDesconhecido();
+
     void RecordTributoConfigChange(string op);
 
     void RecordFeriadosImportRun(string outcome);

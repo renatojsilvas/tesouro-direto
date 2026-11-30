@@ -21,6 +21,36 @@ public sealed class TipoTituloTests
         TipoTitulo.All.Should().Contain(result.Value);
     }
 
+    [Fact]
+    public void IsConhecido_ShouldBeTrueForAllEightStaticInstances()
+    {
+        TipoTitulo.All.Should().HaveCount(8);
+        TipoTitulo.All.Should().OnlyContain(t => t.IsConhecido);
+    }
+
+    [Theory]
+    [InlineData("tesouro selic")]
+    [InlineData("  TESOURO IPCA+  ")]
+    public void IsConhecido_WithKnownNameInDifferentCase_ShouldBeTrue(string name)
+    {
+        var tipo = TipoTitulo.FromName(name).Value;
+
+        tipo.IsConhecido.Should().BeTrue();
+        tipo.Should().BeSameAs(TipoTitulo.All.Single(t => string.Equals(t.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public void IsConhecido_WithInventedName_ShouldBeFalseAndKeepDeducedFields()
+    {
+        var tipo = TipoTitulo.FromName("Tesouro Inventado 2040").Value;
+
+        tipo.IsConhecido.Should().BeFalse();
+        tipo.Name.Should().Be("Tesouro Inventado 2040");
+        tipo.Indexador.Should().Be(Indexador.Prefixado);
+        tipo.PagaJurosSemestrais.Should().BeFalse();
+        tipo.TaxaCupomAnual.Should().Be(0.06m);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

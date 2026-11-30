@@ -39,6 +39,25 @@ public class ImportAlertRulesContractTests
             duracao: "5m");
     }
 
+    [Fact]
+    public void RegraDeTipoDesconhecido_ConsultaOCounterSemLabelNaJanelaDoCronDiario()
+    {
+        var counter = ColetorRegistrado<Counter>("import_titulos_tipo_desconhecido");
+
+        Assert.Empty(counter.LabelNames);
+        Assert.EndsWith("_total", counter.Name);
+        AssertRegra(
+            "td-import-tipo-desconhecido",
+            $"increase({counter.Name}{{job=\"tesouro-direto-api\"}}[24h])",
+            comparador: "gt",
+            limiar: "0",
+            duracao: "5m");
+
+        var descricao = Texto(Mapa(Regra("td-import-tipo-desconhecido"), "annotations"), "description");
+        Assert.Contains("\"tipo desconhecido\"", descricao);
+        Assert.Contains("TipoTitulo.All", descricao);
+    }
+
     private static T ColetorRegistrado<T>(string prefixo) where T : Collector =>
         Assert.Single(
             typeof(BusinessMetrics)
